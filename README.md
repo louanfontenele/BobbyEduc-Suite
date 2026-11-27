@@ -2,7 +2,7 @@
 
 **Reabertura rápida de diários escolares, com gestão local de histórico.**
 
-![Versão](https://img.shields.io/badge/versão-3.2.0-4f46e5) ![Userscript](https://img.shields.io/badge/userscript-JavaScript-f7df1e) ![Armazenamento](https://img.shields.io/badge/dados-locais-16803c) [![Licença de uso](https://img.shields.io/badge/licen%C3%A7a-uso%20gratuito-blue)](LICENSE)
+![Versão](https://img.shields.io/badge/versão-3.3.0-4f46e5) ![Userscript](https://img.shields.io/badge/userscript-JavaScript-f7df1e) ![Armazenamento](https://img.shields.io/badge/dados-locais-16803c) [![Licença de uso](https://img.shields.io/badge/licen%C3%A7a-uso%20gratuito-blue)](LICENSE)
 
 **Autor e mantenedor: Louan Fontenele.** Projeto independente, não afiliado ao BobbyEduc, à Prefeitura ou à SEMED. Destinado apenas a operadores autorizados. A ferramenta não concede permissões nem substitui as regras do sistema oficial.
 
@@ -22,13 +22,19 @@ Pré-requisito: instale o [Violentmonkey](https://violentmonkey.github.io/) ou [
 
 Opcional: em **Ajustes → Uso diário → Ignorar confirmação de reabertura (modo direto)**, ative a opção e aceite o aviso uma única vez. Depois, o clique em Reabrir ou Testar 1 inicia a operação real sem o popup do lote. A opção é desativada por padrão, persiste no navegador e não é ativada por importação de ajustes. Filas anteriores ainda exigem revisão; as demais verificações de segurança continuam ativas.
 
-A instalação não exige cadastro, chave de API, servidor, dependência de runtime ou configuração de backup. As opções avançadas ficam recolhidas. A reabertura exige uma ação explícita e a sessão autenticada do usuário; não ocorre em segundo plano. O popup é obrigatório por padrão e opcional no modo direto.
+A instalação não exige cadastro, chave de API, servidor, dependência de runtime ou configuração de backup. As opções avançadas ficam recolhidas. A reabertura exige autorização explícita e a sessão autenticada do usuário. O popup é obrigatório por padrão, opcional no modo direto e dispensado no modo contínuo previamente ativado.
+
+## Automação contínua (opcional)
+
+Em **Ajustes → Uso diário → Automação contínua**, escolha um intervalo em segundos, minutos ou horas (mínimo de 60 segundos, sem teto configurado; sujeito à capacidade numérica do navegador) e clique em **Ativar automação contínua**. Confirme uma única vez o ano, prazo, resposta e escopo. A primeira verificação acontece depois do intervalo: a página é recarregada, as solicitações identificadas do ano autorizado são carregadas e reabertas sem popup, com o prazo padrão calculado novamente. O próximo intervalo começa ao terminar o ciclo. Não são feitas consultas repetidas ao servidor durante a contagem.
+
+O modo fica desligado por padrão. O intervalo é salvo, mas a autorização pertence à sessão da aba, permanece nos recarregamentos e não é importada de outro perfil. Todas as solicitações identificadas são elegíveis; filtros manuais não restringem o modo. Desative no painel para recuperar o fluxo manual. É necessária uma sessão autenticada e um navegador com Web Locks; abas fechadas, suspensas ou em economia de energia não executam pontualmente. Mudança de ano/ajustes, fila anterior, erro, tentativa incerta ou página incompatível interrompem a automação para revisão. Não contorna login, permissões ou regras do BobbyEduc. Use apenas quando expressamente autorizado pela organização.
 
 ## Recursos
 
-| Área | Disponível na 3.2.0 |
+| Área | Disponível na 3.3.0 |
 |---|---|
-| Reabertura | Carregamento ao abrir, seleção padrão, prazo automático, datas rápidas, confirmação compacta ou modo direto opcional, teste real de um diário |
+| Reabertura | Carregamento ao abrir, seleção padrão, prazo automático, datas rápidas, confirmação compacta, modo direto opcional, automação contínua com recarga programada, teste real de um diário |
 | Filtros | Professor, escola, turma, disciplina e período, busca global inclusive por motivos lidos, agrupamento e perfis salvos |
 | Respostas | Modelos editáveis, variáveis por diário, regras de sugestão de prazo, aviso opcional de motivo vazio |
 | Processamento | Pausa entre registros, parada, fila local para conferência e retomada manual, bloqueio de lote concorrente quando Web Locks está disponível |
@@ -86,7 +92,7 @@ python scripts/configure_repo.py louanfontenele/BobbyEduc-Suite --branch main
 python scripts/configure_repo.py --check
 ```
 
-Para uma próxima versão, use `python scripts/configure_repo.py --version 3.2.1` (ou outro número superior). Depois da primeira configuração, `python scripts/configure_repo.py` sem argumentos já preserva as URLs reais e regenera os dois arquivos. Faça commit da fonte, de `dist/`, do README e do changelog juntos após os testes. O gerenciador verifica o `.meta.js` e, quando encontra versão superior, baixa o `.user.js` conforme sua configuração. Não é instantâneo. O único workflow executa os testes automaticamente em pushes para `main` que alterem o userscript, `dist/`, o gerador, os testes, suas dependências ou o próprio workflow. Alterações somente de documentação não acionam testes; não há gatilhos de pull request ou agendamento. Também pode ser executado manualmente em **Testar e publicar distribuição**; a opção `publish` é desmarcada por padrão e a publicação pelo workflow é exclusivamente manual. A atualização automática do userscript depende apenas dos arquivos Raw publicados, não de GitHub Actions. Prefira o fluxo local para manter o commit atômico.
+Para uma próxima versão, use `python scripts/configure_repo.py --version 3.3.1` (ou outro número superior). Depois da primeira configuração, `python scripts/configure_repo.py` sem argumentos já preserva as URLs reais e regenera os dois arquivos. Faça commit da fonte, de `dist/`, do README e do changelog juntos após os testes. O gerenciador verifica o `.meta.js` e, quando encontra versão superior, baixa o `.user.js` conforme sua configuração. Não é instantâneo. O único workflow executa os testes automaticamente em pushes para `main` que alterem o userscript, `dist/`, o gerador, os testes, suas dependências ou o próprio workflow. Alterações somente de documentação não acionam testes; não há gatilhos de pull request ou agendamento. Também pode ser executado manualmente em **Testar e publicar distribuição**; a opção `publish` é desmarcada por padrão e a publicação pelo workflow é exclusivamente manual. A atualização automática do userscript depende apenas dos arquivos Raw publicados, não de GitHub Actions. Prefira o fluxo local para manter o commit atômico.
 
 Consulte [Metadados e distribuição](docs/METADADOS.md) para entender cada diretiva e diagnosticar atualizações.
 
@@ -94,7 +100,7 @@ Não altere o nome técnico nem o namespace sem planejar a migração dos usuár
 
 ## Privacidade e segurança
 
-- Nenhum pedido de reabertura é salvo sem ação explícita do usuário: confirmação do popup por padrão ou clique de execução no modo direto previamente autorizado. Não há API remota própria, telemetria ou bibliotecas de runtime externas.
+- Nenhum pedido de reabertura é salvo sem autorização explícita do usuário: confirmação do popup por padrão, clique no modo direto ou ativação prévia do modo contínuo. Não há API remota própria, telemetria ou bibliotecas de runtime externas.
 - O histórico está em `localStorage` por origem/perfil de navegador. A associação de um arquivo é armazenada em IndexedDB quando a implementação permite. Cada subdomínio possui seu próprio histórico e preferências; não importe backups de um município em outro. O histórico **não é** sincronizado, criptografado nem separado por conta do site; em computador compartilhado, use perfis de navegador distintos.
 - Não limpe os dados do site sem exportar backup JSON. Não use repositório, Issues, prints públicos ou sincronização externa para dados de professores/escolas sem autorização.
 - Se a confirmação falhar, confira manualmente o estado no BobbyEduc; o script não reenvia automaticamente tentativas incertas.
@@ -115,9 +121,10 @@ python tests/test_large_batch.py
 python tests/test_backup.py
 python tests/test_suite.py
 python tests/test_responsive.py
+python tests/test_automatic.py
 ```
 
-Os testes usam exclusivamente dados e páginas fictícios. Não simulam uma autenticação real nem garantem compatibilidade de futuras versões do BobbyEduc. O monitoramento opcional observa apenas a tabela que já está aberta; não faz requisições de rede, não atualiza o servidor e não funciona com o navegador fechado. Regras exibem sugestões, não impõem alterações. A fila permite selecionar registros restantes para uma **nova confirmação**, não retoma cegamente um lote.
+Os testes usam exclusivamente dados e páginas fictícios. Não simulam uma autenticação real nem garantem compatibilidade de futuras versões do BobbyEduc. O monitoramento simples observa somente a tabela aberta. O modo contínuo opcional faz recarga da página no intervalo autorizado e opera a interface oficial; não funciona com o navegador fechado e pode sofrer atrasos em abas suspensas. Regras exibem sugestões, não impõem alterações. A fila permite selecionar registros restantes para uma **nova confirmação**, não retoma cegamente um lote.
 
 Em evolução: indeferimento em lote (aguarda validação de opções reais), IndexedDB para todo o histórico, armazenamento multi-formato direto em pastas versionadas, PDF nativo, classificação avançada além das heurísticas atuais, notificações de sistema e suporte a múltiplas contas. Não fazem parte desta versão. O backup adicional multiformato gera downloads separados; o arquivo diretamente vinculado conserva o formato único escolhido.
 
