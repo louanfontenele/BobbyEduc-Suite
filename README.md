@@ -2,7 +2,7 @@
 
 **Reabertura rápida de diários escolares, com gestão local de histórico.**
 
-![Versão](https://img.shields.io/badge/versão-3.3.0-4f46e5) ![Userscript](https://img.shields.io/badge/userscript-JavaScript-f7df1e) ![Armazenamento](https://img.shields.io/badge/dados-locais-16803c) [![Licença de uso](https://img.shields.io/badge/licen%C3%A7a-uso%20gratuito-blue)](LICENSE)
+![Versão](https://img.shields.io/badge/versão-3.3.1-4f46e5) ![Userscript](https://img.shields.io/badge/userscript-JavaScript-f7df1e) ![Armazenamento](https://img.shields.io/badge/dados-locais-16803c) [![Licença de uso](https://img.shields.io/badge/licen%C3%A7a-uso%20gratuito-blue)](LICENSE)
 
 [![Testes](https://github.com/louanfontenele/BobbyEduc-Suite/actions/workflows/configure-updates.yml/badge.svg?branch=main)](https://github.com/louanfontenele/BobbyEduc-Suite/actions/workflows/configure-updates.yml) [![Estrelas no GitHub](https://img.shields.io/github/stars/louanfontenele/BobbyEduc-Suite?style=flat&label=Estrelas)](https://github.com/louanfontenele/BobbyEduc-Suite/stargazers)
 
@@ -40,7 +40,7 @@ O modo fica desligado por padrão. O intervalo é salvo, mas a autorização per
 
 ## Recursos
 
-| Área | Disponível na 3.3.0 |
+| Área | Disponível na 3.3.1 |
 |---|---|
 | Reabertura | Carregamento ao abrir, seleção padrão, prazo automático, datas rápidas, confirmação compacta, modo direto opcional, automação contínua com recarga programada, teste real de um diário |
 | Filtros | Professor, escola, turma, disciplina e período, busca global inclusive por motivos lidos, agrupamento e perfis salvos |
@@ -62,7 +62,7 @@ O script está habilitado para **todos os municípios que utilizam subdomínios 
 
 - Waterfox / Firefox: o fluxo de reabertura não requer extensão de arquivos. Para gravar em pasta no Waterfox, a extensão File System Access e seu aplicativo auxiliar podem ser necessários. O usuário confirmou a gravação da versão 2.2.x no Waterfox com esse auxiliar. Revise permissões e políticas da organização.
 - Brave: se o seletor não estiver disponível, a opção `brave://flags/#file-system-access-api` pode existir; habilite-a somente quando autorizado. A disponibilidade depende da versão. O usuário confirmou a gravação da versão 2.2.x no Brave.
-- Chrome / Edge e derivados: a gravação depende da File System Access API, permissões e contexto HTTPS.
+- Chrome / Edge e derivados: a gravação depende da File System Access API, permissões e contexto HTTPS. O vínculo é recuperado automaticamente. Se for necessário autorizar após fechar todas as abas do site, escolha **Permitir em todas as visitas** no aviso do navegador, quando disponível. Com a permissão concedida, o backup continua sem cliques ou novos avisos. O Brave depende da disponibilidade da API e da opção de permissão persistente. Consulte [Compatibilidade](docs/COMPATIBILIDADE.md).
 - Qualquer navegador compatível com userscript: use o histórico interno, exportação manual e, se desejado, downloads cumulativos como alternativa.
 
 Mais informações em [guia de compatibilidade](docs/COMPATIBILIDADE.md).
@@ -106,7 +106,7 @@ python scripts/configure_repo.py louanfontenele/BobbyEduc-Suite --branch main
 python scripts/configure_repo.py --check
 ```
 
-Para uma próxima versão, use `python scripts/configure_repo.py --version 3.3.1` (ou outro número superior). Depois da primeira configuração, `python scripts/configure_repo.py` sem argumentos já preserva as URLs reais e regenera os dois arquivos. Faça commit da fonte, de `dist/`, do README e do changelog juntos após os testes. O gerenciador verifica o `.meta.js` e, quando encontra versão superior, baixa o `.user.js` conforme sua configuração. Não é instantâneo. O único workflow executa os testes automaticamente em pushes para `main` que alterem o userscript, `dist/`, o gerador, os testes, suas dependências ou o próprio workflow. Alterações somente de documentação não acionam testes; não há gatilhos de pull request ou agendamento. Também pode ser executado manualmente em **Testar e publicar distribuição**; a opção `publish` é desmarcada por padrão e a publicação pelo workflow é exclusivamente manual. A atualização automática do userscript depende apenas dos arquivos Raw publicados, não de GitHub Actions. Prefira o fluxo local para manter o commit atômico.
+Para uma próxima versão, use `python scripts/configure_repo.py --version 3.3.2` (ou outro número superior). Depois da primeira configuração, `python scripts/configure_repo.py` sem argumentos já preserva as URLs reais e regenera os dois arquivos. Faça commit da fonte, de `dist/`, do README e do changelog juntos após os testes. O gerenciador verifica o `.meta.js` e, quando encontra versão superior, baixa o `.user.js` conforme sua configuração. Não é instantâneo. O único workflow executa os testes automaticamente em pushes para `main` que alterem o userscript, `dist/`, o gerador, os testes, suas dependências ou o próprio workflow. Alterações somente de documentação não acionam testes; não há gatilhos de pull request ou agendamento. Também pode ser executado manualmente em **Testar e publicar distribuição**; a opção `publish` é desmarcada por padrão e a publicação pelo workflow é exclusivamente manual. A atualização automática do userscript depende apenas dos arquivos Raw publicados, não de GitHub Actions. Prefira o fluxo local para manter o commit atômico.
 
 Consulte [Metadados e distribuição](docs/METADADOS.md) para entender cada diretiva e diagnosticar atualizações.
 

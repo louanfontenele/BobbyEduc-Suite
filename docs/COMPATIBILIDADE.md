@@ -12,11 +12,11 @@ A função `showDirectoryPicker` não está normalmente disponível de forma nat
 
 ## Brave
 
-Verifique se a API está disponível. Se a opção existir, e sua organização autorizar, abra `brave://flags/#file-system-access-api`, habilite e reinicie. Se não existir, utilize downloads cumulativos. Não desative proteções de forma indiscriminada.
+Verifique se a API está disponível. Se a opção existir, e sua organização autorizar, abra `brave://flags/#file-system-access-api`, habilite e reinicie. Se não existir, utilize downloads cumulativos. Se o aviso de recuperação oferecer **Permitir em todas as visitas**, use essa opção para manter o acesso. A disponibilidade da permissão persistente no Brave depende da versão e configuração. Não desative proteções de forma indiscriminada.
 
 ## Chrome, Edge e derivados
 
-Utilize janela normal, site HTTPS e versão atualizada. Escolha pasta exclusiva, confirme autorização e use Atualizar arquivo / autorizar se houver perda de permissão.
+Utilize janela normal, site HTTPS e versão atualizada. Escolha pasta exclusiva e confirme a autorização. O Chrome oferece permissão persistente desde a versão 122: após fechar todas as abas do site e voltar, se o acesso exigir confirmação, use **Autorizar acesso ao arquivo** e selecione **Permitir em todas as visitas**. Veja a [documentação oficial](https://developer.chrome.com/blog/persistent-permissions-for-the-file-system-access-api). Se o acesso estiver concedido, o script usa o vínculo existente e grava automaticamente. Não é necessário autorizar a cada sessão. A opção pode não estar disponível em todos os navegadores ou perfis; revogação, limpeza de dados ou políticas administrativas podem exigir autorização novamente. O script não solicita permissões em segundo plano e não pode concedê-las por conta própria.
 
 ## Diagnóstico
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.3.1 — 2026-11-27
+
+- Reutiliza a autorização de escrita já concedida, sem chamar requestPermission desnecessariamente.
+- Retoma gravações pendentes quando a permissão volta, ao receber novos registros ou retornar à aba, sem abrir pedidos de acesso em segundo plano.
+- Botão e status distinguem atualização de arquivo de autorização; instruções para permissão persistente em navegadores compatíveis.
+- Testes simulados de restauração do vínculo e recuperação automática de acesso.
+
 ## 3.3.0 — 2026-11-27
 
 - Automação contínua opcional com recarga da página e reabertura das solicitações identificadas, com autorização explícita por sessão de aba.
