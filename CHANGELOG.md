@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.3.0 — 2026-11-27
+
+- Automação contínua opcional com recarga da página e reabertura das solicitações identificadas, com autorização explícita por sessão de aba.
+- Intervalos configuráveis em segundos, minutos ou horas; mínimo de 60 segundos entre ciclos e sem teto definido na interface.
+- Contagem regressiva, parada manual, trava entre abas, revisão obrigatória de filas anteriores e interrupção em erros ou mudanças de ano e ajustes.
+- Testes de recarga real em página fictícia, sem acesso ao BobbyEduc.
+
 ## 3.2.0 — 2026-11-27
 
 - Modo direto opcional nos ajustes, com aviso ao ativar e indicação visível no painel; desativado por padrão.

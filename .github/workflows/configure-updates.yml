@@ -55,6 +55,7 @@ jobs:
           python tests/test_backup.py
           python tests/test_suite.py
           python tests/test_responsive.py
+          python tests/test_automatic.py
       - name: Publicar somente quando solicitado
         if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name == github.event.repository.default_branch
         run: |
