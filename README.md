@@ -7,7 +7,11 @@
 **Autor e mantenedor: Louan Fontenele.** Projeto independente, não afiliado ao BobbyEduc, à Prefeitura ou à SEMED. Destinado apenas a operadores autorizados. A ferramenta não concede permissões nem substitui as regras do sistema oficial.
 
 <!-- INSTALL:START -->
-**Instalação:** abra o arquivo [`dist/bobbyeduc-suite.user.js`](dist/bobbyeduc-suite.user.js) no repositório e clique em **Raw**, com o Violentmonkey ou Tampermonkey instalado. Para gerar o link permanente, execute a configuração em [Publicação](#publicação-e-atualizações).
+[![Instalar BobbyEduc Suite](https://img.shields.io/badge/INSTALAR-BOBBYEDUC%20SUITE-16a34a?style=for-the-badge&logo=javascript&logoColor=white)](https://github.com/louanfontenele/BobbyEduc-Suite/raw/refs/heads/main/dist/bobbyeduc-suite.user.js)
+
+**[Instalar / atualizar userscript](https://github.com/louanfontenele/BobbyEduc-Suite/raw/refs/heads/main/dist/bobbyeduc-suite.user.js)** · [Link Raw alternativo](https://raw.githubusercontent.com/louanfontenele/BobbyEduc-Suite/main/dist/bobbyeduc-suite.user.js) · [Metadados](https://raw.githubusercontent.com/louanfontenele/BobbyEduc-Suite/main/dist/bobbyeduc-suite.meta.js)
+
+Pré-requisito: instale o [Violentmonkey](https://violentmonkey.github.io/) ou [Tampermonkey](https://www.tampermonkey.net/). Clique no botão acima e confirme a instalação no gerenciador. Depois, acesse o [BobbyEduc de Chapadinha](https://chapadinha.bobbyeduc.com.br/Admin/Diarios/Solicitacoes) com sua conta autorizada.
 <!-- INSTALL:END -->
 
 ## Uso em três cliques
@@ -60,7 +64,7 @@ O arquivo `BobbyEduc.user.js` na raiz é a fonte única; **não edite os arquivo
 | `dist/bobbyeduc-suite.user.js` | Script completo para instalar |
 | `dist/bobbyeduc-suite.meta.js` | Cabeçalho pequeno para verificar a versão |
 
-### Primeira publicação
+### Primeira publicação (para mantenedores e forks)
 
 1. Crie um repositório público chamado `BobbyEduc-Suite` com branch `main`.
 2. Envie o conteúdo do ZIP à raiz, inclusive `.github/` e `dist/`.
@@ -72,7 +76,7 @@ O arquivo `BobbyEduc.user.js` na raiz é a fonte única; **não edite os arquivo
 Edite somente a fonte `BobbyEduc.user.js` e atualize o changelog. O gerador pode incrementar `@version` e sincronizar automaticamente a versão do painel e do README. Gere `dist/` antes de enviar à branch pública:
 
 ```bash
-python scripts/configure_repo.py SEU-USUARIO/BobbyEduc-Suite --branch main
+python scripts/configure_repo.py louanfontenele/BobbyEduc-Suite --branch main
 python scripts/configure_repo.py --check
 ```
 
@@ -80,7 +84,7 @@ Para uma próxima versão, use `python scripts/configure_repo.py --version 3.0.1
 
 Consulte [Metadados e distribuição](docs/METADADOS.md) para entender cada diretiva e diagnosticar atualizações.
 
-Não altere o nome técnico nem o namespace sem planejar a migração dos usuários. Não publique versões experimentais na branch de distribuição. Nenhuma URL fictícia foi inserida no pacote inicial; a primeira configuração é necessária.
+Não altere o nome técnico nem o namespace sem planejar a migração dos usuários. Não publique versões experimentais na branch de distribuição. As URLs de distribuição deste repositório já estão configuradas; só é necessário reconfigurá-las se mudar o repositório ou a branch.
 
 ## Privacidade e segurança
 

@@ -82,7 +82,12 @@ def main():
                   f'// @updateURL    {raw}.meta.js\n// @downloadURL  {raw}.user.js\n')
     meta = fields(start)
     if 'updateURL' in meta:
-        replacement = f"<!-- INSTALL:START -->\n**[Instalar BobbyEduc Suite]({meta['downloadURL']})** · [Metadados]({meta['updateURL']}) · [Código-fonte]({meta['homepageURL']})\n<!-- INSTALL:END -->"
+        install_url = re.sub(r'^https://raw\.githubusercontent\.com/([^/]+/[^/]+)/([^/]+)/', r'https://github.com/\1/raw/refs/heads/\2/', meta['downloadURL'])
+        replacement = (f"<!-- INSTALL:START -->\n"
+                       f"[![Instalar BobbyEduc Suite](https://img.shields.io/badge/INSTALAR-BOBBYEDUC%20SUITE-16a34a?style=for-the-badge&logo=javascript&logoColor=white)]({install_url})\n\n"
+                       f"**[Instalar / atualizar userscript]({install_url})** · [Link Raw alternativo]({meta['downloadURL']}) · [Metadados]({meta['updateURL']})\n\n"
+                       "Pré-requisito: instale o [Violentmonkey](https://violentmonkey.github.io/) ou [Tampermonkey](https://www.tampermonkey.net/). Clique no botão acima e confirme a instalação no gerenciador. Depois, acesse o [BobbyEduc de Chapadinha](https://chapadinha.bobbyeduc.com.br/Admin/Diarios/Solicitacoes) com sua conta autorizada.\n"
+                       "<!-- INSTALL:END -->")
         doc, count = re.subn(r'<!-- INSTALL:START -->.*?<!-- INSTALL:END -->',lambda _:replacement,doc,flags=re.S)
         if count != 1:
             raise ValueError('Marcador de instalação ausente ou repetido.')

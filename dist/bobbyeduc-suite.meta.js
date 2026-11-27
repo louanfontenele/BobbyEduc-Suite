@@ -10,4 +10,10 @@
 // @run-at       document-idle
 // @grant        none
 // @noframes
+// @homepage     https://github.com/louanfontenele/BobbyEduc-Suite
+// @homepageURL  https://github.com/louanfontenele/BobbyEduc-Suite
+// @source       https://github.com/louanfontenele/BobbyEduc-Suite
+// @supportURL   https://github.com/louanfontenele/BobbyEduc-Suite/issues
+// @updateURL    https://raw.githubusercontent.com/louanfontenele/BobbyEduc-Suite/main/dist/bobbyeduc-suite.meta.js
+// @downloadURL  https://raw.githubusercontent.com/louanfontenele/BobbyEduc-Suite/main/dist/bobbyeduc-suite.user.js
 // ==/UserScript==
