@@ -2,7 +2,7 @@
 
 **Reabertura rápida de diários escolares, com gestão local de histórico.**
 
-![Versão](https://img.shields.io/badge/versão-3.1.0-4f46e5) ![Userscript](https://img.shields.io/badge/userscript-JavaScript-f7df1e) ![Armazenamento](https://img.shields.io/badge/dados-locais-16803c)
+![Versão](https://img.shields.io/badge/versão-3.2.0-4f46e5) ![Userscript](https://img.shields.io/badge/userscript-JavaScript-f7df1e) ![Armazenamento](https://img.shields.io/badge/dados-locais-16803c) [![Licença de uso](https://img.shields.io/badge/licen%C3%A7a-uso%20gratuito-blue)](LICENSE)
 
 **Autor e mantenedor: Louan Fontenele.** Projeto independente, não afiliado ao BobbyEduc, à Prefeitura ou à SEMED. Destinado apenas a operadores autorizados. A ferramenta não concede permissões nem substitui as regras do sistema oficial.
 
@@ -14,19 +14,21 @@
 Pré-requisito: instale o [Violentmonkey](https://violentmonkey.github.io/) ou [Tampermonkey](https://www.tampermonkey.net/). Clique no botão acima e confirme a instalação no gerenciador. Depois, acesse a página de solicitações de diários do BobbyEduc do seu município com sua conta autorizada.
 <!-- INSTALL:END -->
 
-## Uso em três cliques
+## Uso rápido
 
 1. Na página de solicitações de diários, abra o pequeno botão **BobbyEduc Suite**. A lista é carregada e selecionada automaticamente.
 2. Confira a data (hoje + 2 dias corridos) e clique em **Reabrir N diário(s)**. Ajuste filtros somente se necessário.
 3. Confirme o resumo do lote. O script lê o motivo original, preenche a resposta, salva e verifica o sucesso de cada solicitação.
 
-A instalação não exige cadastro, chave de API, servidor, dependência de runtime ou configuração de backup. As opções avançadas ficam recolhidas. A reabertura exige confirmação e a sessão autenticada do usuário; não ocorre em segundo plano sem autorização.
+Opcional: em **Ajustes → Uso diário → Ignorar confirmação de reabertura (modo direto)**, ative a opção e aceite o aviso uma única vez. Depois, o clique em Reabrir ou Testar 1 inicia a operação real sem o popup do lote. A opção é desativada por padrão, persiste no navegador e não é ativada por importação de ajustes. Filas anteriores ainda exigem revisão; as demais verificações de segurança continuam ativas.
+
+A instalação não exige cadastro, chave de API, servidor, dependência de runtime ou configuração de backup. As opções avançadas ficam recolhidas. A reabertura exige uma ação explícita e a sessão autenticada do usuário; não ocorre em segundo plano. O popup é obrigatório por padrão e opcional no modo direto.
 
 ## Recursos
 
-| Área | Disponível na 3.1.0 |
+| Área | Disponível na 3.2.0 |
 |---|---|
-| Reabertura | Carregamento ao abrir, seleção padrão, prazo automático, datas rápidas, confirmação compacta, teste real de um diário |
+| Reabertura | Carregamento ao abrir, seleção padrão, prazo automático, datas rápidas, confirmação compacta ou modo direto opcional, teste real de um diário |
 | Filtros | Professor, escola, turma, disciplina e período, busca global inclusive por motivos lidos, agrupamento e perfis salvos |
 | Respostas | Modelos editáveis, variáveis por diário, regras de sugestão de prazo, aviso opcional de motivo vazio |
 | Processamento | Pausa entre registros, parada, fila local para conferência e retomada manual, bloqueio de lote concorrente quando Web Locks está disponível |
@@ -84,7 +86,7 @@ python scripts/configure_repo.py louanfontenele/BobbyEduc-Suite --branch main
 python scripts/configure_repo.py --check
 ```
 
-Para uma próxima versão, use `python scripts/configure_repo.py --version 3.1.1` (ou outro número superior). Depois da primeira configuração, `python scripts/configure_repo.py` sem argumentos já preserva as URLs reais e regenera os dois arquivos. Faça commit da fonte, de `dist/`, do README e do changelog juntos após os testes. O gerenciador verifica o `.meta.js` e, quando encontra versão superior, baixa o `.user.js` conforme sua configuração. Não é instantâneo. O único workflow executa os testes automaticamente em pushes para `main` que alterem o userscript, `dist/`, o gerador, os testes, suas dependências ou o próprio workflow. Alterações somente de documentação não acionam testes; não há gatilhos de pull request ou agendamento. Também pode ser executado manualmente em **Testar e publicar distribuição**; a opção `publish` é desmarcada por padrão e a publicação pelo workflow é exclusivamente manual. A atualização automática do userscript depende apenas dos arquivos Raw publicados, não de GitHub Actions. Prefira o fluxo local para manter o commit atômico.
+Para uma próxima versão, use `python scripts/configure_repo.py --version 3.2.1` (ou outro número superior). Depois da primeira configuração, `python scripts/configure_repo.py` sem argumentos já preserva as URLs reais e regenera os dois arquivos. Faça commit da fonte, de `dist/`, do README e do changelog juntos após os testes. O gerenciador verifica o `.meta.js` e, quando encontra versão superior, baixa o `.user.js` conforme sua configuração. Não é instantâneo. O único workflow executa os testes automaticamente em pushes para `main` que alterem o userscript, `dist/`, o gerador, os testes, suas dependências ou o próprio workflow. Alterações somente de documentação não acionam testes; não há gatilhos de pull request ou agendamento. Também pode ser executado manualmente em **Testar e publicar distribuição**; a opção `publish` é desmarcada por padrão e a publicação pelo workflow é exclusivamente manual. A atualização automática do userscript depende apenas dos arquivos Raw publicados, não de GitHub Actions. Prefira o fluxo local para manter o commit atômico.
 
 Consulte [Metadados e distribuição](docs/METADADOS.md) para entender cada diretiva e diagnosticar atualizações.
 
@@ -92,7 +94,7 @@ Não altere o nome técnico nem o namespace sem planejar a migração dos usuár
 
 ## Privacidade e segurança
 
-- Nenhum pedido de reabertura é salvo antes da confirmação do usuário. Não há API remota própria, telemetria ou bibliotecas de runtime externas.
+- Nenhum pedido de reabertura é salvo sem ação explícita do usuário: confirmação do popup por padrão ou clique de execução no modo direto previamente autorizado. Não há API remota própria, telemetria ou bibliotecas de runtime externas.
 - O histórico está em `localStorage` por origem/perfil de navegador. A associação de um arquivo é armazenada em IndexedDB quando a implementação permite. Cada subdomínio possui seu próprio histórico e preferências; não importe backups de um município em outro. O histórico **não é** sincronizado, criptografado nem separado por conta do site; em computador compartilhado, use perfis de navegador distintos.
 - Não limpe os dados do site sem exportar backup JSON. Não use repositório, Issues, prints públicos ou sincronização externa para dados de professores/escolas sem autorização.
 - Se a confirmação falhar, confira manualmente o estado no BobbyEduc; o script não reenvia automaticamente tentativas incertas.
@@ -121,4 +123,4 @@ Em evolução: indeferimento em lote (aguarda validação de opções reais), In
 
 ## Créditos
 
-**Louan Fontenele — autor e mantenedor.** Desenvolvido com assistência de IA. Consulte [CHANGELOG.md](CHANGELOG.md) para as alterações. Não há licença de redistribuição definida neste pacote; escolha uma antes de publicar como software livre.
+**Louan Fontenele — autor e mantenedor.** Desenvolvido com assistência de IA. Consulte [CHANGELOG.md](CHANGELOG.md) para as alterações. Consulte a [Licença de uso do BobbyEduc Suite 1.0](LICENSE). O uso é gratuito, inclusive profissional e comercial interno, em qualquer local; cópias originais podem ser redistribuídas gratuitamente com autoria e licença preservadas. Modificação, venda e comercialização do software exigem autorização prévia e escrita de Louan Fontenele. Código-fonte disponível para consulta, não licenciado como open source.

@@ -18,6 +18,8 @@ with TemporaryDirectory() as td:
     assert '@updateURL    https://raw.githubusercontent.com/example-owner/BobbyEduc-Suite/main/dist/bobbyeduc-suite.meta.js' in meta
     assert '@downloadURL  https://raw.githubusercontent.com/example-owner/BobbyEduc-Suite/main/dist/bobbyeduc-suite.user.js' in meta
     assert 'Louan Fontenele' in meta
+    assert '@license      BobbyEduc Suite License 1.0;' in meta
+    assert (r/'LICENSE').read_text() in source
     assert '@match        https://*.bobbyeduc.com.br/Admin/Diarios/Solicitacoes*' in meta
     assert 'https://chapadinha.bobbyeduc.com.br/Admin/Diarios/Solicitacoes*' not in meta
     assert '@namespace    local.bobbyeduc.chapadinha' in meta

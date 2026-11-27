@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.0 — 2026-11-27
+
+- Modo direto opcional nos ajustes, com aviso ao ativar e indicação visível no painel; desativado por padrão.
+- Revisão de filas anteriores, validações e proteção contra tentativas incertas mantidas; importação de configurações não habilita o modo direto.
+- Licença própria de uso gratuito, com restrições à modificação e comercialização, atribuída a Louan Fontenele.
+
 ## 3.1.0 — 2026-11-27
 
 - Painel e confirmação adaptados ao viewport visível, áreas seguras, redimensionamento e orientação.

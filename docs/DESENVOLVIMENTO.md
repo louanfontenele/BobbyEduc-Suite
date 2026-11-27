@@ -17,4 +17,4 @@ A fila guarda o ano, data, modelo e chaves de registros restantes. A identidade 
 
 Valide localmente, use dados fictícios, atualize o changelog e incremente a versão com `python scripts/configure_repo.py --version X.Y.Z` (substitua X.Y.Z por uma versão superior). Gere os arquivos com `python scripts/configure_repo.py`, confira com `--check` e faça commit da fonte e de `dist/` juntos. Após revisão, publique no mesmo caminho e branch das URLs de update. Caso precise reverter código já distribuído, publique a correção com versão superior (não apenas reduza o número).
 
-Antes de ampliar domínios, opções de situação ou datas, teste os seletores e campos reais com autorização. Não invente códigos de indeferimento e não remova as confirmações de segurança. Em PRs, preserve o fluxo diário com poucos cliques.
+Antes de ampliar domínios, opções de situação ou datas, teste os seletores e campos reais com autorização. Não invente códigos de indeferimento. O modo direto, opcional e desativado por padrão, dispensa somente o popup comum; mantenha validações, revisão de filas anteriores e demais proteções. Em PRs, preserve o fluxo diário com poucos cliques.

@@ -27,7 +27,7 @@ O gerenciador consulta a URL de atualização, compara a versão e busca o scrip
 | `@grant` | `none`; sem APIs privilegiadas GM. |
 | `@noframes` | Não executar em iframes. |
 
-`@require`, `@resource`, `@connect` e permissões GM não foram acrescentados porque não são necessários. `@updatedAt` não substitui `@version`; não é necessário para atualização. `@license` só deve ser inserido depois de o mantenedor escolher e adicionar uma licença correspondente. Se escolher MIT, inclua o texto integral em `LICENSE` e adicione `// @license MIT` na fonte antes de gerar `dist`.
+`@require`, `@resource`, `@connect` e permissões GM não foram acrescentados porque não são necessários. `@updatedAt` não substitui `@version`; não é necessário para atualização. `@license` identifica a licença própria de uso gratuito e aponta para `LICENSE`. Não é uma licença MIT nem open source; alterações e comercialização exigem autorização escrita do titular. O texto integral acompanha o script completo.
 
 ## Primeira publicação e diagnóstico
 

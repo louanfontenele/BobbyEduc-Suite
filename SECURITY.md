@@ -7,3 +7,5 @@ Reporte vulnerabilidades de forma privada ao mantenedor (use o mecanismo de cont
 Se o script parar após um salvamento, verifique o sistema oficial e exporte o histórico; nunca tente reenviar uma operação incerta sem conferência. Mantenha o navegador e o gerenciador de scripts atualizados.
 
 O histórico é local, sem criptografia própria; a separação entre usuários depende dos perfis do navegador. Use uma pasta de backup protegida e não compartilhada. A exclusão de dados do site pode apagar o histórico interno. O backup JSON permite restauração.
+
+O modo direto é opcional e desativado por padrão. Ao ativá-lo, os botões de execução iniciam alterações reais sem o popup comum. Confira a seleção e o prazo antes de clicar. Filas anteriores continuam exigindo revisão; as demais verificações não são dispensadas.

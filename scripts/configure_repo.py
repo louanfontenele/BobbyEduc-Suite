@@ -33,6 +33,8 @@ def fields(start):
         raise ValueError('Use versão numérica X.Y.Z.')
     if result.get('grant') != 'none' or result.get('match') != 'https://*.bobbyeduc.com.br/Admin/Diarios/Solicitacoes*':
         raise ValueError('Escopo ou permissões alterados: revise a política de publicação.')
+    if not result.get('license','').startswith('BobbyEduc Suite License 1.0; ') or not (ROOT/'LICENSE').is_file():
+        raise ValueError('Licença do projeto ausente ou incompatível.')
     if any(k in result for k in ('require','connect','resource')):
         raise ValueError('Dependência ou conexão externa não prevista.')
     if any(k in result for k in URL_KEYS):
