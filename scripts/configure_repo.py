@@ -31,7 +31,7 @@ def fields(start):
             raise ValueError(f'Não altere a identidade instalada: @{key}')
     if not re.fullmatch(VERSION, result.get('version','')):
         raise ValueError('Use versão numérica X.Y.Z.')
-    if result.get('grant') != 'none' or result.get('match') != 'https://chapadinha.bobbyeduc.com.br/Admin/Diarios/Solicitacoes*':
+    if result.get('grant') != 'none' or result.get('match') != 'https://*.bobbyeduc.com.br/Admin/Diarios/Solicitacoes*':
         raise ValueError('Escopo ou permissões alterados: revise a política de publicação.')
     if any(k in result for k in ('require','connect','resource')):
         raise ValueError('Dependência ou conexão externa não prevista.')
@@ -86,7 +86,7 @@ def main():
         replacement = (f"<!-- INSTALL:START -->\n"
                        f"[![Instalar BobbyEduc Suite](https://img.shields.io/badge/INSTALAR-BOBBYEDUC%20SUITE-16a34a?style=for-the-badge&logo=javascript&logoColor=white)]({install_url})\n\n"
                        f"**[Instalar / atualizar userscript]({install_url})** · [Link Raw alternativo]({meta['downloadURL']}) · [Metadados]({meta['updateURL']})\n\n"
-                       "Pré-requisito: instale o [Violentmonkey](https://violentmonkey.github.io/) ou [Tampermonkey](https://www.tampermonkey.net/). Clique no botão acima e confirme a instalação no gerenciador. Depois, acesse o [BobbyEduc de Chapadinha](https://chapadinha.bobbyeduc.com.br/Admin/Diarios/Solicitacoes) com sua conta autorizada.\n"
+                       "Pré-requisito: instale o [Violentmonkey](https://violentmonkey.github.io/) ou [Tampermonkey](https://www.tampermonkey.net/). Clique no botão acima e confirme a instalação no gerenciador. Depois, acesse a página de solicitações de diários do BobbyEduc do seu município com sua conta autorizada.\n"
                        "<!-- INSTALL:END -->")
         doc, count = re.subn(r'<!-- INSTALL:START -->.*?<!-- INSTALL:END -->',lambda _:replacement,doc,flags=re.S)
         if count != 1:

@@ -22,7 +22,7 @@ O gerenciador consulta a URL de atualização, compara a versão e busca o scrip
 | `@homepage`, `@homepageURL`, `@source`, `@supportURL` | Gerados com as URLs reais de repositório e issues. |
 | `@updateURL` | GitHub Raw, arquivo `.meta.js`. |
 | `@downloadURL` | GitHub Raw, arquivo `.user.js`. |
-| `@match` | HTTPS, somente a página de solicitações do município validado. |
+| `@match` | HTTPS, subdomínios de `bobbyeduc.com.br`, somente a página de solicitações de diários; validação de caminho também no código. |
 | `@run-at` | `document-idle`, preservado da implementação existente. |
 | `@grant` | `none`; sem APIs privilegiadas GM. |
 | `@noframes` | Não executar em iframes. |

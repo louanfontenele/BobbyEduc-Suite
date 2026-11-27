@@ -2,6 +2,10 @@
 
 O painel de Histórico > Backup em arquivo > Compatibilidade oferece diagnóstico e links por navegador. Se o seletor de pasta não existir, a reabertura continua funcional.
 
+## Municípios
+
+A instalação é única para os subdomínios do BobbyEduc. O fluxo original foi validado em Chapadinha. Em outro município, confira a tabela e o diagnóstico integrado, e teste uma solicitação autorizada antes de executar lotes. Cada origem possui armazenamento próprio. Vincule backups separadamente e não importe registros de outro município.
+
 ## Waterfox / Firefox
 
 A função `showDirectoryPicker` não está normalmente disponível de forma nativa. A [extensão File System Access](https://addons.mozilla.org/pt-BR/firefox/addon/file-system-access/) e o [aplicativo auxiliar](https://github.com/ichaoX/ext-file/releases) são uma solução de terceiros. O erro `No such native application webext.fsa.app` indica que o host auxiliar está ausente ou não registrado. Instale somente se autorizado, reinicie o navegador e escolha a pasta. A extensão pode não persistir o vínculo; revincule caso necessário. Para evitar permissões adicionais, use download cumulativo.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.1 — 2026-11-27
+
+- Escopo ampliado para os subdomínios do BobbyEduc, mantendo a página de solicitações e a validação de caminho.
+- Identidade legada, chaves de histórico, permissões e fluxo de reabertura preservados.
+- Documentação de compatibilidade entre municípios e distribuição atualizada.
+
 ## 3.0.0 — 2026-11-27
 
 - Distribuição GitHub com arquivos `.user.js` e `.meta.js` separados, geração sincronizada e URLs configuradas pelo repositório real.

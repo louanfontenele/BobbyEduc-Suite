@@ -2,7 +2,7 @@
 
 **Reabertura rápida de diários escolares, com gestão local de histórico.**
 
-![Versão](https://img.shields.io/badge/versão-3.0.0-4f46e5) ![Userscript](https://img.shields.io/badge/userscript-JavaScript-f7df1e) ![Armazenamento](https://img.shields.io/badge/dados-locais-16803c)
+![Versão](https://img.shields.io/badge/versão-3.0.1-4f46e5) ![Userscript](https://img.shields.io/badge/userscript-JavaScript-f7df1e) ![Armazenamento](https://img.shields.io/badge/dados-locais-16803c)
 
 **Autor e mantenedor: Louan Fontenele.** Projeto independente, não afiliado ao BobbyEduc, à Prefeitura ou à SEMED. Destinado apenas a operadores autorizados. A ferramenta não concede permissões nem substitui as regras do sistema oficial.
 
@@ -11,7 +11,7 @@
 
 **[Instalar / atualizar userscript](https://github.com/louanfontenele/BobbyEduc-Suite/raw/refs/heads/main/dist/bobbyeduc-suite.user.js)** · [Link Raw alternativo](https://raw.githubusercontent.com/louanfontenele/BobbyEduc-Suite/main/dist/bobbyeduc-suite.user.js) · [Metadados](https://raw.githubusercontent.com/louanfontenele/BobbyEduc-Suite/main/dist/bobbyeduc-suite.meta.js)
 
-Pré-requisito: instale o [Violentmonkey](https://violentmonkey.github.io/) ou [Tampermonkey](https://www.tampermonkey.net/). Clique no botão acima e confirme a instalação no gerenciador. Depois, acesse o [BobbyEduc de Chapadinha](https://chapadinha.bobbyeduc.com.br/Admin/Diarios/Solicitacoes) com sua conta autorizada.
+Pré-requisito: instale o [Violentmonkey](https://violentmonkey.github.io/) ou [Tampermonkey](https://www.tampermonkey.net/). Clique no botão acima e confirme a instalação no gerenciador. Depois, acesse a página de solicitações de diários do BobbyEduc do seu município com sua conta autorizada.
 <!-- INSTALL:END -->
 
 ## Uso em três cliques
@@ -24,7 +24,7 @@ A instalação não exige cadastro, chave de API, servidor, dependência de runt
 
 ## Recursos
 
-| Área | Disponível na 3.0.0 |
+| Área | Disponível na 3.0.1 |
 |---|---|
 | Reabertura | Carregamento ao abrir, seleção padrão, prazo automático, datas rápidas, confirmação compacta, teste real de um diário |
 | Filtros | Professor, escola, turma, disciplina e período, busca global inclusive por motivos lidos, agrupamento e perfis salvos |
@@ -38,7 +38,7 @@ A instalação não exige cadastro, chave de API, servidor, dependência de runt
 
 ## Compatibilidade
 
-O escopo padrão é **https://chapadinha.bobbyeduc.com.br/Admin/Diarios/Solicitacoes**. Outros municípios podem usar estruturas diferentes; adapte o `@match` e valide seletores antes de usar. O script deliberadamente não executa em outros sites ou páginas administrativas.
+O script está habilitado para **todos os municípios que utilizam subdomínios de `bobbyeduc.com.br`**, na página `/Admin/Diarios/Solicitacoes`, via HTTPS. Não é necessário editar o código para mudar de município. O fluxo foi validado originalmente em Chapadinha; outros municípios precisam ter a mesma estrutura de interface. Se houver divergências, confira o diagnóstico e teste uma solicitação autorizada antes de executar lotes. O script não executa em outras páginas administrativas.
 
 - Waterfox / Firefox: o fluxo de reabertura não requer extensão de arquivos. Para gravar em pasta no Waterfox, a extensão File System Access e seu aplicativo auxiliar podem ser necessários. O usuário confirmou a gravação da versão 2.2.x no Waterfox com esse auxiliar. Revise permissões e políticas da organização.
 - Brave: se o seletor não estiver disponível, a opção `brave://flags/#file-system-access-api` pode existir; habilite-a somente quando autorizado. A disponibilidade depende da versão. O usuário confirmou a gravação da versão 2.2.x no Brave.
@@ -89,7 +89,7 @@ Não altere o nome técnico nem o namespace sem planejar a migração dos usuár
 ## Privacidade e segurança
 
 - Nenhum pedido de reabertura é salvo antes da confirmação do usuário. Não há API remota própria, telemetria ou bibliotecas de runtime externas.
-- O histórico está em `localStorage` por origem/perfil de navegador. A associação de um arquivo é armazenada em IndexedDB quando a implementação permite. O histórico **não é** sincronizado, criptografado nem separado por conta do site; em computador compartilhado, use perfis de navegador distintos.
+- O histórico está em `localStorage` por origem/perfil de navegador. A associação de um arquivo é armazenada em IndexedDB quando a implementação permite. Cada subdomínio possui seu próprio histórico e preferências; não importe backups de um município em outro. O histórico **não é** sincronizado, criptografado nem separado por conta do site; em computador compartilhado, use perfis de navegador distintos.
 - Não limpe os dados do site sem exportar backup JSON. Não use repositório, Issues, prints públicos ou sincronização externa para dados de professores/escolas sem autorização.
 - Se a confirmação falhar, confira manualmente o estado no BobbyEduc; o script não reenvia automaticamente tentativas incertas.
 - A reabertura em várias abas usa Web Locks quando disponível; outras operações de manutenção devem ser feitas em uma única aba. Não misture versões diferentes.

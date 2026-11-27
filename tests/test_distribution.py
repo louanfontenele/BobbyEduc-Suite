@@ -18,6 +18,9 @@ with TemporaryDirectory() as td:
     assert '@updateURL    https://raw.githubusercontent.com/example-owner/BobbyEduc-Suite/main/dist/bobbyeduc-suite.meta.js' in meta
     assert '@downloadURL  https://raw.githubusercontent.com/example-owner/BobbyEduc-Suite/main/dist/bobbyeduc-suite.user.js' in meta
     assert 'Louan Fontenele' in meta
+    assert '@match        https://*.bobbyeduc.com.br/Admin/Diarios/Solicitacoes*' in meta
+    assert 'https://chapadinha.bobbyeduc.com.br/Admin/Diarios/Solicitacoes*' not in meta
+    assert '@namespace    local.bobbyeduc.chapadinha' in meta
     old=re.search(r'^// @version[ \t]+(\d+\.\d+\.\d+)$',meta,re.M)[1]
     a,b,c=map(int,old.split('.')); new=f'{a}.{b}.{c+1}'
     run('--version',new);run('--check');run('--version',old,ok=False)
