@@ -68,7 +68,7 @@ O arquivo `BobbyEduc.user.js` na raiz é a fonte única; **não edite os arquivo
 
 1. Crie um repositório público chamado `BobbyEduc-Suite` com branch `main`.
 2. Envie o conteúdo do ZIP à raiz, inclusive `.github/` e `dist/`.
-3. Em **Actions**, execute **Publicar distribuição e configurar atualizações** na branch principal. O workflow testa a fonte, configura as URLs com o repositório real, gera os dois arquivos e grava o README. Se o GitHub bloquear o commit, use a alternativa local abaixo.
+3. Em **Actions**, execute **Testar e publicar distribuição** na branch principal e marque `publish` apenas se precisar gerar e publicar a distribuição. O workflow valida a fonte e os arquivos antes de publicar. Se o GitHub bloquear o commit, use a alternativa local abaixo.
 4. Instale pelo link do README atualizado. Ative a verificação de atualizações no Violentmonkey/Tampermonkey. Para instalações antigas, faça backup JSON e substitua o código existente pelo Raw atualizado, mantendo uma única cópia ativa.
 
 ### Próximas versões
@@ -80,7 +80,7 @@ python scripts/configure_repo.py louanfontenele/BobbyEduc-Suite --branch main
 python scripts/configure_repo.py --check
 ```
 
-Para uma próxima versão, use `python scripts/configure_repo.py --version 3.0.1` (ou outro número superior). Depois da primeira configuração, `python scripts/configure_repo.py` sem argumentos já preserva as URLs reais e regenera os dois arquivos. Faça commit da fonte, de `dist/`, do README e do changelog juntos após os testes. O gerenciador verifica o `.meta.js` e, quando encontra versão superior, baixa o `.user.js` conforme sua configuração. Não é instantâneo. O workflow manual também pode gerar a distribuição após um commit da fonte; prefira o fluxo local para manter o commit atômico.
+Para uma próxima versão, use `python scripts/configure_repo.py --version 3.0.1` (ou outro número superior). Depois da primeira configuração, `python scripts/configure_repo.py` sem argumentos já preserva as URLs reais e regenera os dois arquivos. Faça commit da fonte, de `dist/`, do README e do changelog juntos após os testes. O gerenciador verifica o `.meta.js` e, quando encontra versão superior, baixa o `.user.js` conforme sua configuração. Não é instantâneo. O único workflow é manual: sem gatilhos de push, pull request ou agendamento. Use **Testar e publicar distribuição** para executar os testes quando necessário; a opção `publish` é desmarcada por padrão. A atualização automática do userscript depende apenas dos arquivos Raw publicados, não de GitHub Actions. Prefira o fluxo local para manter o commit atômico.
 
 Consulte [Metadados e distribuição](docs/METADADOS.md) para entender cada diretiva e diagnosticar atualizações.
 

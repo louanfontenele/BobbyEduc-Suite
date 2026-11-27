@@ -1,12 +1,20 @@
-name: Publicar distribuição e configurar atualizações
+name: Testar e publicar distribuição
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Gerar e publicar distribuição após os testes (somente branch principal)'
+        type: boolean
+        default: false
 permissions:
   contents: write
+concurrency:
+  group: bobbyeduc-manual-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
-  setup:
-    if: github.ref_name == github.event.repository.default_branch
+  validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -15,25 +23,30 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: node --check BobbyEduc.user.js
-      - run: python tests/test_distribution.py
-      - run: pip install -r requirements-dev.txt
-      - run: python -m playwright install --with-deps chromium
-      - name: Testar fonte antes de publicar
+      - name: Gerar distribuição se solicitada
+        if: inputs.publish && github.ref_name == github.event.repository.default_branch
+        env:
+          REPOSITORY: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: python scripts/configure_repo.py "$REPOSITORY" --branch "$BRANCH"
+      - name: Validar sintaxe e metadados
+        run: |
+          python scripts/configure_repo.py --check
+          node --check BobbyEduc.user.js
+          node --check dist/bobbyeduc-suite.user.js
+          python tests/test_distribution.py
+      - name: Preparar testes de interface
+        run: |
+          pip install -r requirements-dev.txt
+          python -m playwright install --with-deps chromium
+      - name: Executar testes de regressão
         run: |
           python tests/test_flow.py
           python tests/test_large_batch.py
           python tests/test_backup.py
           python tests/test_suite.py
-      - name: Gerar arquivos e links deste repositório
-        env:
-          REPOSITORY: ${{ github.repository }}
-          BRANCH: ${{ github.ref_name }}
-        run: |
-          python scripts/configure_repo.py "$REPOSITORY" --branch "$BRANCH"
-          python scripts/configure_repo.py --check
-          node --check dist/bobbyeduc-suite.user.js
-      - name: Publicar configuração e distribuição
+      - name: Publicar somente quando solicitado
+        if: inputs.publish && github.ref_name == github.event.repository.default_branch
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

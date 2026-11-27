@@ -31,7 +31,7 @@ O gerenciador consulta a URL de atualização, compara a versão e busca o scrip
 
 ## Primeira publicação e diagnóstico
 
-Execute o workflow **Publicar distribuição e configurar atualizações** na branch principal. Alternativamente, execute `python scripts/configure_repo.py OWNER/REPO --branch main` com seu usuário real. Faça commit e push dos arquivos gerados. Se o workflow não puder gravar (políticas ou proteção de branch), use um commit revisado ou PR. O workflow testa antes de publicar; commits gerados por seu token não disparam normalmente outro workflow de push.
+Se necessário, execute manualmente **Testar e publicar distribuição** na branch principal com a opção `publish` marcada. Não há execução automática por commit ou pull request. Alternativamente, execute `python scripts/configure_repo.py OWNER/REPO --branch main` com seu usuário real. Faça commit e push dos arquivos gerados. Se o workflow não puder gravar (políticas ou proteção de branch), use um commit revisado ou PR. O workflow testa antes de publicar; commits gerados por seu token não disparam normalmente outro workflow de push.
 
 Instale pelo link `.user.js` do README. No Violentmonkey/Tampermonkey, verifique se atualizações estão habilitadas e se as URLs são as de seu repositório. Para instalações antigas feitas por copiar/colar, faça backup JSON e atualize o script existente para o código distribuído; confirme que as URLs ficaram configuradas. Não mantenha duas cópias ativas.
 

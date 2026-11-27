@@ -5,7 +5,7 @@
 - `BobbyEduc.user.js`: fonte autocontida, única fonte editável. Mantenha a metadata no início.
 - `scripts/configure_repo.py`: configura URLs públicas e gera `dist/bobbyeduc-suite.user.js` e `dist/bobbyeduc-suite.meta.js` a partir da fonte.
 - `tests/`: testes de regressão com HTML fictício, localStorage/Web Locks/handle de arquivos simulados. Não contém dados do sistema real.
-- `.github/workflows/`: verificação de sintaxe e testes; configuração manual de URLs.
+- `.github/workflows/`: um único workflow manual de testes, com publicação opcional. Não é necessário executar Actions para distribuir uma atualização já gerada e publicada.
 
 ## Arquitetura
 
