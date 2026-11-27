@@ -4,6 +4,8 @@
 
 ![Versão](https://img.shields.io/badge/versão-3.2.0-4f46e5) ![Userscript](https://img.shields.io/badge/userscript-JavaScript-f7df1e) ![Armazenamento](https://img.shields.io/badge/dados-locais-16803c) [![Licença de uso](https://img.shields.io/badge/licen%C3%A7a-uso%20gratuito-blue)](LICENSE)
 
+[![Testes](https://github.com/louanfontenele/BobbyEduc-Suite/actions/workflows/configure-updates.yml/badge.svg?branch=main)](https://github.com/louanfontenele/BobbyEduc-Suite/actions/workflows/configure-updates.yml) [![Estrelas no GitHub](https://img.shields.io/github/stars/louanfontenele/BobbyEduc-Suite?style=flat&label=Estrelas)](https://github.com/louanfontenele/BobbyEduc-Suite/stargazers)
+
 **Autor e mantenedor: Louan Fontenele.** Projeto independente, não afiliado ao BobbyEduc, à Prefeitura ou à SEMED. Destinado apenas a operadores autorizados. A ferramenta não concede permissões nem substitui as regras do sistema oficial.
 
 <!-- INSTALL:START -->
@@ -13,6 +15,12 @@
 
 Pré-requisito: instale o [Violentmonkey](https://violentmonkey.github.io/) ou [Tampermonkey](https://www.tampermonkey.net/). Clique no botão acima e confirme a instalação no gerenciador. Depois, acesse a página de solicitações de diários do BobbyEduc do seu município com sua conta autorizada.
 <!-- INSTALL:END -->
+
+<!-- GREASYFORK:START -->
+[![Greasy Fork — perfil do autor](https://img.shields.io/badge/GREASY%20FORK-PERFIL%20DO%20AUTOR-990000?style=for-the-badge)](https://greasyfork.org/pt-BR/users/1380600-louan-fontenele)
+
+O projeto também é distribuído pelo Greasy Fork. Consulte o perfil do autor para localizar a publicação. Use somente um canal de instalação por perfil de navegador.
+<!-- GREASYFORK:END -->
 
 ## Uso rápido
 
@@ -59,6 +67,12 @@ Mais informações em [guia de compatibilidade](docs/COMPATIBILIDADE.md).
 2. Substitua o código do script existente ou instale pelo link Raw configurado. Mantenha somente uma cópia ativa. O nome técnico e namespace originais foram preservados para ajudar o gerenciador a reconhecer a atualização.
 3. Atualize a página. O histórico, as preferências básicas e a vinculação anterior usam as mesmas chaves das versões 2.2.x.
 4. Faça uma reabertura de teste em uma solicitação que realmente deva ser atendida. O botão de teste realiza uma ação real.
+
+## Distribuição e indicadores públicos
+
+O GitHub é a fonte de distribuição do projeto. A sincronização do Greasy Fork pode ser configurada por webhook de push, sem criar outro GitHub Actions. Os indicadores de testes e estrelas acima são dinâmicos e sujeitos ao cache dos serviços. Os indicadores específicos do Greasy Fork dependem do ID público do script, não do ID do autor. Os dois blocos de instalação são separados para que o gerador de distribuição preserve os links adicionais.
+
+A versão da distribuição GitHub está indicada no cabeçalho do README e nos metadados. Compare com a versão na publicação do Greasy Fork quando houver atualização; os canais podem apresentar atraso de sincronização. Nenhuma telemetria é incorporada ao userscript.
 
 ## Publicação e atualizações
 
