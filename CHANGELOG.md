@@ -1,0 +1,30 @@
+# Changelog
+
+## 3.0.0 — 2026-11-27
+
+- Distribuição GitHub com arquivos `.user.js` e `.meta.js` separados, geração sincronizada e URLs configuradas pelo repositório real.
+
+- Carregamento automático ao expandir o painel; lista, edição de resposta e exportação recolhidas por padrão.
+- Mantidos os defaults de seleção e prazo de dois dias corridos e a confirmação compacta.
+- Dashboard local, histórico paginado, anotações internas, classificação heurística de motivos, filtros por situação/período/categoria e impressão via navegador.
+- Modelos com variáveis, perfis de filtros, regras de sugestão, avisos de reaberturas anteriores e motivo vazio opcional.
+- Pausa, fila persistente e revisão manual de restantes; bloqueio de reenvio de ID com resultado incerto.
+- Web Locks quando disponível, tema de sistema, largura, densidade, atalho, diagnóstico e ajustes exportáveis.
+- Monitoramento opcional da tabela visível e downloads cumulativos adicionais por formato.
+- Preservadas as chaves de histórico e backup da série 2.x. Metadados de autor e ferramentas de publicação no GitHub.
+
+## 2.2.1
+
+Diagnóstico e ajuda de compatibilidade por navegador, incluindo o aplicativo auxiliar do Waterfox.
+
+## 2.2.0
+
+Backup cumulativo em arquivo, restauração JSON e persistência do vínculo quando suportada.
+
+## 2.1.0
+
+Filtros em acordeão, seleção padrão, prazo hoje + 2 e confirmação adequada a grandes lotes.
+
+## 2.0.0 / 2.0.1
+
+Filtros múltiplos, leitura de motivos, histórico, seis exportações e lançador compacto.

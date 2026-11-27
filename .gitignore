@@ -1,0 +1,16 @@
+# Nunca publique registros, backups ou arquivos de trabalho reais.
+BobbyEduc-historico-*
+BobbyEduc-backup-*
+BobbyEduc-pendentes-*
+BobbyEduc-config.json
+*.xlsx
+*.csv
+*.zip
+backups/
+reports/
+.env
+.env.*
+__pycache__/
+.venv/
+node_modules/
+.DS_Store

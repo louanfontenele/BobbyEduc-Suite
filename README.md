@@ -1,2 +1,115 @@
-# BobbyEduc-Suite
-Userscript plug-and-play para automação e gerenciamento de diários escolares no BobbyEduc, com filtros avançados, relatórios, estatísticas e backup.
+# BobbyEduc Suite
+
+**Reabertura rápida de diários escolares, com gestão local de histórico.**
+
+![Versão](https://img.shields.io/badge/versão-3.0.0-4f46e5) ![Userscript](https://img.shields.io/badge/userscript-JavaScript-f7df1e) ![Armazenamento](https://img.shields.io/badge/dados-locais-16803c)
+
+**Autor e mantenedor: Louan Fontenele.** Projeto independente, não afiliado ao BobbyEduc, à Prefeitura ou à SEMED. Destinado apenas a operadores autorizados. A ferramenta não concede permissões nem substitui as regras do sistema oficial.
+
+<!-- INSTALL:START -->
+**Instalação:** abra o arquivo [`dist/bobbyeduc-suite.user.js`](dist/bobbyeduc-suite.user.js) no repositório e clique em **Raw**, com o Violentmonkey ou Tampermonkey instalado. Para gerar o link permanente, execute a configuração em [Publicação](#publicação-e-atualizações).
+<!-- INSTALL:END -->
+
+## Uso em três cliques
+
+1. Na página de solicitações de diários, abra o pequeno botão **BobbyEduc Suite**. A lista é carregada e selecionada automaticamente.
+2. Confira a data (hoje + 2 dias corridos) e clique em **Reabrir N diário(s)**. Ajuste filtros somente se necessário.
+3. Confirme o resumo do lote. O script lê o motivo original, preenche a resposta, salva e verifica o sucesso de cada solicitação.
+
+A instalação não exige cadastro, chave de API, servidor, dependência de runtime ou configuração de backup. As opções avançadas ficam recolhidas. A reabertura exige confirmação e a sessão autenticada do usuário; não ocorre em segundo plano sem autorização.
+
+## Recursos
+
+| Área | Disponível na 3.0.0 |
+|---|---|
+| Reabertura | Carregamento ao abrir, seleção padrão, prazo automático, datas rápidas, confirmação compacta, teste real de um diário |
+| Filtros | Professor, escola, turma, disciplina e período, busca global inclusive por motivos lidos, agrupamento e perfis salvos |
+| Respostas | Modelos editáveis, variáveis por diário, regras de sugestão de prazo, aviso opcional de motivo vazio |
+| Processamento | Pausa entre registros, parada, fila local para conferência e retomada manual, bloqueio de lote concorrente quando Web Locks está disponível |
+| Histórico | Motivos, respostas, IDs, datas, status confirmado/incerto, busca, período, situação, categoria sugerida, observações internas e paginação |
+| Indicadores | Contagens locais, professores/escolas, barras por dia, ranking de escolas e professores, categorias heurísticas de motivos, tempo manual estimado, avisos de recorrência por campos da tabela |
+| Relatórios | XLSX real, CSV, TXT, Markdown, JSON, HTML; impressão do histórico filtrado com opção de salvar PDF pelo navegador |
+| Backup | Arquivo vinculado cumulativo, recuperação de autorização, downloads adicionais em vários formatos ao fim do lote, restauração JSON |
+| Ajustes | Tema claro/escuro/sistema, largura, densidade, importação/exportação, atalho Alt+Shift+B, diagnóstico |
+
+## Compatibilidade
+
+O escopo padrão é **https://chapadinha.bobbyeduc.com.br/Admin/Diarios/Solicitacoes**. Outros municípios podem usar estruturas diferentes; adapte o `@match` e valide seletores antes de usar. O script deliberadamente não executa em outros sites ou páginas administrativas.
+
+- Waterfox / Firefox: o fluxo de reabertura não requer extensão de arquivos. Para gravar em pasta no Waterfox, a extensão File System Access e seu aplicativo auxiliar podem ser necessários. O usuário confirmou a gravação da versão 2.2.x no Waterfox com esse auxiliar. Revise permissões e políticas da organização.
+- Brave: se o seletor não estiver disponível, a opção `brave://flags/#file-system-access-api` pode existir; habilite-a somente quando autorizado. A disponibilidade depende da versão. O usuário confirmou a gravação da versão 2.2.x no Brave.
+- Chrome / Edge e derivados: a gravação depende da File System Access API, permissões e contexto HTTPS.
+- Qualquer navegador compatível com userscript: use o histórico interno, exportação manual e, se desejado, downloads cumulativos como alternativa.
+
+Mais informações em [guia de compatibilidade](docs/COMPATIBILIDADE.md).
+
+## Atualização de uma versão anterior
+
+1. Exporte um backup JSON antes de atualizar.
+2. Substitua o código do script existente ou instale pelo link Raw configurado. Mantenha somente uma cópia ativa. O nome técnico e namespace originais foram preservados para ajudar o gerenciador a reconhecer a atualização.
+3. Atualize a página. O histórico, as preferências básicas e a vinculação anterior usam as mesmas chaves das versões 2.2.x.
+4. Faça uma reabertura de teste em uma solicitação que realmente deva ser atendida. O botão de teste realiza uma ação real.
+
+## Publicação e atualizações
+
+O arquivo `BobbyEduc.user.js` na raiz é a fonte única; **não edite os arquivos em `dist/` manualmente**.
+
+| Arquivo | Função |
+|---|---|
+| `BobbyEduc.user.js` | Fonte editável e testada |
+| `dist/bobbyeduc-suite.user.js` | Script completo para instalar |
+| `dist/bobbyeduc-suite.meta.js` | Cabeçalho pequeno para verificar a versão |
+
+### Primeira publicação
+
+1. Crie um repositório público chamado `BobbyEduc-Suite` com branch `main`.
+2. Envie o conteúdo do ZIP à raiz, inclusive `.github/` e `dist/`.
+3. Em **Actions**, execute **Publicar distribuição e configurar atualizações** na branch principal. O workflow testa a fonte, configura as URLs com o repositório real, gera os dois arquivos e grava o README. Se o GitHub bloquear o commit, use a alternativa local abaixo.
+4. Instale pelo link do README atualizado. Ative a verificação de atualizações no Violentmonkey/Tampermonkey. Para instalações antigas, faça backup JSON e substitua o código existente pelo Raw atualizado, mantendo uma única cópia ativa.
+
+### Próximas versões
+
+Edite somente a fonte `BobbyEduc.user.js` e atualize o changelog. O gerador pode incrementar `@version` e sincronizar automaticamente a versão do painel e do README. Gere `dist/` antes de enviar à branch pública:
+
+```bash
+python scripts/configure_repo.py SEU-USUARIO/BobbyEduc-Suite --branch main
+python scripts/configure_repo.py --check
+```
+
+Para uma próxima versão, use `python scripts/configure_repo.py --version 3.0.1` (ou outro número superior). Depois da primeira configuração, `python scripts/configure_repo.py` sem argumentos já preserva as URLs reais e regenera os dois arquivos. Faça commit da fonte, de `dist/`, do README e do changelog juntos após os testes. O gerenciador verifica o `.meta.js` e, quando encontra versão superior, baixa o `.user.js` conforme sua configuração. Não é instantâneo. O workflow manual também pode gerar a distribuição após um commit da fonte; prefira o fluxo local para manter o commit atômico.
+
+Consulte [Metadados e distribuição](docs/METADADOS.md) para entender cada diretiva e diagnosticar atualizações.
+
+Não altere o nome técnico nem o namespace sem planejar a migração dos usuários. Não publique versões experimentais na branch de distribuição. Nenhuma URL fictícia foi inserida no pacote inicial; a primeira configuração é necessária.
+
+## Privacidade e segurança
+
+- Nenhum pedido de reabertura é salvo antes da confirmação do usuário. Não há API remota própria, telemetria ou bibliotecas de runtime externas.
+- O histórico está em `localStorage` por origem/perfil de navegador. A associação de um arquivo é armazenada em IndexedDB quando a implementação permite. O histórico **não é** sincronizado, criptografado nem separado por conta do site; em computador compartilhado, use perfis de navegador distintos.
+- Não limpe os dados do site sem exportar backup JSON. Não use repositório, Issues, prints públicos ou sincronização externa para dados de professores/escolas sem autorização.
+- Se a confirmação falhar, confira manualmente o estado no BobbyEduc; o script não reenvia automaticamente tentativas incertas.
+- A reabertura em várias abas usa Web Locks quando disponível; outras operações de manutenção devem ser feitas em uma única aba. Não misture versões diferentes.
+
+Consulte [SECURITY.md](SECURITY.md) e [guia de desenvolvimento](docs/DESENVOLVIMENTO.md).
+
+## Testes e limites
+
+```bash
+node --check BobbyEduc.user.js
+python scripts/configure_repo.py --check
+python tests/test_distribution.py
+pip install -r requirements-dev.txt
+python -m playwright install chromium
+python tests/test_flow.py
+python tests/test_large_batch.py
+python tests/test_backup.py
+python tests/test_suite.py
+```
+
+Os testes usam exclusivamente dados e páginas fictícios. Não simulam uma autenticação real nem garantem compatibilidade de futuras versões do BobbyEduc. O monitoramento opcional observa apenas a tabela que já está aberta; não faz requisições de rede, não atualiza o servidor e não funciona com o navegador fechado. Regras exibem sugestões, não impõem alterações. A fila permite selecionar registros restantes para uma **nova confirmação**, não retoma cegamente um lote.
+
+Em evolução: indeferimento em lote (aguarda validação de opções reais), IndexedDB para todo o histórico, armazenamento multi-formato direto em pastas versionadas, PDF nativo, classificação avançada além das heurísticas atuais, notificações de sistema e suporte a múltiplas contas. Não fazem parte desta versão. O backup adicional multiformato gera downloads separados; o arquivo diretamente vinculado conserva o formato único escolhido.
+
+## Créditos
+
+**Louan Fontenele — autor e mantenedor.** Desenvolvido com assistência de IA. Consulte [CHANGELOG.md](CHANGELOG.md) para as alterações. Não há licença de redistribuição definida neste pacote; escolha uma antes de publicar como software livre.
