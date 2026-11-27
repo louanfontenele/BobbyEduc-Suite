@@ -2,7 +2,7 @@
 
 **Reabertura rápida de diários escolares, com gestão local de histórico.**
 
-![Versão](https://img.shields.io/badge/versão-3.0.2-4f46e5) ![Userscript](https://img.shields.io/badge/userscript-JavaScript-f7df1e) ![Armazenamento](https://img.shields.io/badge/dados-locais-16803c)
+![Versão](https://img.shields.io/badge/versão-3.1.0-4f46e5) ![Userscript](https://img.shields.io/badge/userscript-JavaScript-f7df1e) ![Armazenamento](https://img.shields.io/badge/dados-locais-16803c)
 
 **Autor e mantenedor: Louan Fontenele.** Projeto independente, não afiliado ao BobbyEduc, à Prefeitura ou à SEMED. Destinado apenas a operadores autorizados. A ferramenta não concede permissões nem substitui as regras do sistema oficial.
 
@@ -24,7 +24,7 @@ A instalação não exige cadastro, chave de API, servidor, dependência de runt
 
 ## Recursos
 
-| Área | Disponível na 3.0.2 |
+| Área | Disponível na 3.1.0 |
 |---|---|
 | Reabertura | Carregamento ao abrir, seleção padrão, prazo automático, datas rápidas, confirmação compacta, teste real de um diário |
 | Filtros | Professor, escola, turma, disciplina e período, busca global inclusive por motivos lidos, agrupamento e perfis salvos |
@@ -35,6 +35,10 @@ A instalação não exige cadastro, chave de API, servidor, dependência de runt
 | Relatórios | XLSX real, CSV, TXT, Markdown, JSON, HTML; impressão do histórico filtrado com opção de salvar PDF pelo navegador |
 | Backup | Arquivo vinculado cumulativo, recuperação de autorização, downloads adicionais em vários formatos ao fim do lote, restauração JSON |
 | Ajustes | Tema claro/escuro/sistema, largura, densidade, importação/exportação, atalho Alt+Shift+B, diagnóstico |
+
+## Interface responsiva
+
+A versão 3.1.0 usa o viewport visível para adaptar painel, confirmação e rolagem a telas pequenas, paisagem, tablets e monitores grandes. O prazo e as ações rápidas aparecem antes dos filtros opcionais. Controles de toque, foco visível e preferência de movimento reduzido foram considerados. Há testes automatizados em 16 tamanhos de viewport no Chromium, incluindo orientação e redução de altura. Isso não certifica navegadores ou aparelhos físicos: é necessário um gerenciador de userscripts compatível (Safari/iOS e Android dependem do navegador e da extensão), e a estrutura e autenticação do BobbyEduc ainda precisam ser válidas. O backup em arquivo depende das APIs do navegador.
 
 ## Compatibilidade
 
@@ -80,7 +84,7 @@ python scripts/configure_repo.py louanfontenele/BobbyEduc-Suite --branch main
 python scripts/configure_repo.py --check
 ```
 
-Para uma próxima versão, use `python scripts/configure_repo.py --version 3.0.3` (ou outro número superior). Depois da primeira configuração, `python scripts/configure_repo.py` sem argumentos já preserva as URLs reais e regenera os dois arquivos. Faça commit da fonte, de `dist/`, do README e do changelog juntos após os testes. O gerenciador verifica o `.meta.js` e, quando encontra versão superior, baixa o `.user.js` conforme sua configuração. Não é instantâneo. O único workflow executa os testes automaticamente em pushes para `main` que alterem o userscript, `dist/`, o gerador, os testes, suas dependências ou o próprio workflow. Alterações somente de documentação não acionam testes; não há gatilhos de pull request ou agendamento. Também pode ser executado manualmente em **Testar e publicar distribuição**; a opção `publish` é desmarcada por padrão e a publicação pelo workflow é exclusivamente manual. A atualização automática do userscript depende apenas dos arquivos Raw publicados, não de GitHub Actions. Prefira o fluxo local para manter o commit atômico.
+Para uma próxima versão, use `python scripts/configure_repo.py --version 3.1.1` (ou outro número superior). Depois da primeira configuração, `python scripts/configure_repo.py` sem argumentos já preserva as URLs reais e regenera os dois arquivos. Faça commit da fonte, de `dist/`, do README e do changelog juntos após os testes. O gerenciador verifica o `.meta.js` e, quando encontra versão superior, baixa o `.user.js` conforme sua configuração. Não é instantâneo. O único workflow executa os testes automaticamente em pushes para `main` que alterem o userscript, `dist/`, o gerador, os testes, suas dependências ou o próprio workflow. Alterações somente de documentação não acionam testes; não há gatilhos de pull request ou agendamento. Também pode ser executado manualmente em **Testar e publicar distribuição**; a opção `publish` é desmarcada por padrão e a publicação pelo workflow é exclusivamente manual. A atualização automática do userscript depende apenas dos arquivos Raw publicados, não de GitHub Actions. Prefira o fluxo local para manter o commit atômico.
 
 Consulte [Metadados e distribuição](docs/METADADOS.md) para entender cada diretiva e diagnosticar atualizações.
 
@@ -108,6 +112,7 @@ python tests/test_flow.py
 python tests/test_large_batch.py
 python tests/test_backup.py
 python tests/test_suite.py
+python tests/test_responsive.py
 ```
 
 Os testes usam exclusivamente dados e páginas fictícios. Não simulam uma autenticação real nem garantem compatibilidade de futuras versões do BobbyEduc. O monitoramento opcional observa apenas a tabela que já está aberta; não faz requisições de rede, não atualiza o servidor e não funciona com o navegador fechado. Regras exibem sugestões, não impõem alterações. A fila permite selecionar registros restantes para uma **nova confirmação**, não retoma cegamente um lote.

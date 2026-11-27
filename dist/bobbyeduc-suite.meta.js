@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BobbyEduc - Reabertura de diarios em lote
 // @namespace    local.bobbyeduc.chapadinha
-// @version      3.0.2
+// @version      3.1.0
 // @author       Louan Fontenele
 // @copyright    Louan Fontenele
 // @description  BobbyEduc Suite: reabertura rápida, filtros, histórico, relatórios e backup local.

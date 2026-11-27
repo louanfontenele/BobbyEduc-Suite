@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.1.0 — 2026-11-27
+
+- Painel e confirmação adaptados ao viewport visível, áreas seguras, redimensionamento e orientação.
+- Ação rápida e prazo acima dos filtros; abas adaptáveis e textos longos quebram linha.
+- Alvos de toque maiores, foco visível, estados acessíveis das abas e movimento reduzido.
+- Testes de responsividade em 16 tamanhos, com página fictícia e emulação Chromium, incorporados ao workflow existente.
+- Preservados histórico, configurações, backup e motor de reabertura.
+
 ## 3.0.2 — 2026-11-27
 
 - Mensagens específicas para lista vazia, filtros sem correspondência e seleção vazia.
