@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.2 — 2026-11-27
+
+- Mensagens específicas para lista vazia, filtros sem correspondência e seleção vazia.
+- Progresso e comandos de processamento visíveis apenas durante operações compatíveis; pausa restrita à reabertura em lote.
+- Workflow único com testes automáticos apenas em alterações técnicas na branch principal e publicação manual opcional.
+
 ## 3.0.1 — 2026-11-27
 
 - Escopo ampliado para os subdomínios do BobbyEduc, mantendo a página de solicitações e a validação de caminho.

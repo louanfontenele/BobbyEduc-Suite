@@ -1,5 +1,14 @@
 name: Testar e publicar distribuição
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'BobbyEduc.user.js'
+      - 'dist/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'requirements-dev.txt'
+      - '.github/workflows/configure-updates.yml'
   workflow_dispatch:
     inputs:
       publish:
@@ -9,7 +18,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: bobbyeduc-manual-${{ github.ref }}
+  group: bobbyeduc-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   validate:
@@ -24,7 +33,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Gerar distribuição se solicitada
-        if: inputs.publish && github.ref_name == github.event.repository.default_branch
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name == github.event.repository.default_branch
         env:
           REPOSITORY: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
@@ -46,7 +55,7 @@ jobs:
           python tests/test_backup.py
           python tests/test_suite.py
       - name: Publicar somente quando solicitado
-        if: inputs.publish && github.ref_name == github.event.repository.default_branch
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name == github.event.repository.default_branch
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
