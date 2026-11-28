@@ -18,6 +18,10 @@ Verifique se a API está disponível. Se a opção existir, e sua organização 
 
 Utilize janela normal, site HTTPS e versão atualizada. Escolha pasta exclusiva e confirme a autorização. O Chrome oferece permissão persistente desde a versão 122: após fechar todas as abas do site e voltar, se o acesso exigir confirmação, use **Autorizar acesso ao arquivo** e selecione **Permitir em todas as visitas**. Veja a [documentação oficial](https://developer.chrome.com/blog/persistent-permissions-for-the-file-system-access-api). Se o acesso estiver concedido, o script usa o vínculo existente e grava automaticamente. Não é necessário autorizar a cada sessão. A opção pode não estar disponível em todos os navegadores ou perfis; revogação, limpeza de dados ou políticas administrativas podem exigir autorização novamente. O script não solicita permissões em segundo plano e não pode concedê-las por conta própria.
 
+## Interface e telas pequenas
+
+O painel se adapta ao viewport visível e ao espaço disponível, com ícones internos, controles de toque, foco visível e rolagem. O modo compacto e a largura configurável continuam disponíveis. Testes automatizados em Chromium usam páginas fictícias, não equivalem à certificação de Android, iOS, macOS, Linux ou Windows reais. Safari/iOS dependem de um gerenciador de userscripts compatível e não necessariamente oferecem a gravação direta em pasta.
+
 ## Diagnóstico
 
 No console da página, `typeof window.showDirectoryPicker` informa se a função está exposta, mas não garante que a gravação funcione. O diagnóstico integrado também verifica tabela, seletores básicos e Web Locks, sem salvar diários. O modo de impressão depende da permissão de abrir uma nova janela.

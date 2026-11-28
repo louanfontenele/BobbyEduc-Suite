@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.4.0 — 2026-11-28
+
+- Ícones SVG internos e acessíveis para navegação, ações principais, backup, confirmação e ajustes, sem bibliotecas externas.
+- Correções de espaçamento, quebra de texto, campos, paginação, indicadores do dashboard, toque e foco; melhor adaptação a painéis estreitos e janelas de pouca altura.
+- Progresso acessível e contador automático sem anúncios repetidos a cada segundo.
+- Testes ampliados de responsividade e dos componentes de interface; mantido o workflow único.
+
 ## 3.3.1 — 2026-11-27
 
 - Reutiliza a autorização de escrita já concedida, sem chamar requestPermission desnecessariamente.
