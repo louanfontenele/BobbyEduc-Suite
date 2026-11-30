@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.6.1 — 2026-11-30
+
+- Ícones novos e consistentes (Lucide), embutidos no script, sem downloads: abas, botões, cabeçalho, botão flutuante e confirmação.
+- Ícones mais claros para Testar 1 (frasco), Verificar página (lupa), Desvincular, Parar e Automação contínua (cronômetro).
+
+Para quem mantém o código: `scripts/icons.mjs` regenera `src/app/01b-icons.js` a partir do pacote `lucide-static`; licença em `THIRD_PARTY_NOTICES.md`.
+
 ## 3.6.0 — 2026-11-30
 
 - Histórico salvo no IndexedDB, sem o limite de cerca de 5 MB do armazenamento antigo; os registros existentes são migrados automaticamente.

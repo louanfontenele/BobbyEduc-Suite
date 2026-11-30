@@ -2,7 +2,7 @@
 
 **Reabertura rápida de diários escolares, com gestão local de histórico.**
 
-![Versão](https://img.shields.io/badge/versão-3.6.0-4f46e5) ![Userscript](https://img.shields.io/badge/userscript-JavaScript-f7df1e) ![Armazenamento](https://img.shields.io/badge/dados-locais-16803c) [![Licença de uso](https://img.shields.io/badge/licen%C3%A7a-uso%20gratuito-blue)](LICENSE)
+![Versão](https://img.shields.io/badge/versão-3.6.1-4f46e5) ![Userscript](https://img.shields.io/badge/userscript-JavaScript-f7df1e) ![Armazenamento](https://img.shields.io/badge/dados-locais-16803c) [![Licença de uso](https://img.shields.io/badge/licen%C3%A7a-uso%20gratuito-blue)](LICENSE)
 
 [![Testes](https://github.com/louanfontenele/BobbyEduc-Suite/actions/workflows/configure-updates.yml/badge.svg?branch=main)](https://github.com/louanfontenele/BobbyEduc-Suite/actions/workflows/configure-updates.yml) [![Estrelas no GitHub](https://img.shields.io/github/stars/louanfontenele/BobbyEduc-Suite?style=flat&label=Estrelas)](https://github.com/louanfontenele/BobbyEduc-Suite/stargazers)
 
@@ -40,7 +40,7 @@ O modo fica desligado por padrão. O intervalo é salvo, mas a autorização per
 
 ## Recursos
 
-| Área | Disponível na 3.6.0 |
+| Área | Disponível na 3.6.1 |
 |---|---|
 | Reabertura | Carregamento ao abrir, seleção padrão, prazo automático, datas rápidas, confirmação compacta, modo direto opcional, automação contínua com recarga programada, teste real de um diário |
 | Filtros | Professor, escola, turma, disciplina e período, busca global inclusive por motivos lidos, agrupamento e perfis salvos |
@@ -161,4 +161,4 @@ Em evolução: indeferimento em lote (aguarda validação de opções reais), ar
 
 ## Créditos
 
-**Louan Fontenele — autor e mantenedor.** Desenvolvido com assistência de IA. Consulte [CHANGELOG.md](CHANGELOG.md) para as alterações. Consulte a [Licença de uso do BobbyEduc Suite 1.0](LICENSE). O uso é gratuito, inclusive profissional e comercial interno, em qualquer local; cópias originais podem ser redistribuídas gratuitamente com autoria e licença preservadas. Modificação, venda e comercialização do software exigem autorização prévia e escrita de Louan Fontenele. Código-fonte disponível para consulta, não licenciado como open source.
+**Louan Fontenele — autor e mantenedor.** Desenvolvido com assistência de IA. Consulte [CHANGELOG.md](CHANGELOG.md) para as alterações. Ícones: [Lucide](https://lucide.dev), licença ISC ([avisos de terceiros](THIRD_PARTY_NOTICES.md)). Consulte a [Licença de uso do BobbyEduc Suite 1.0](LICENSE). O uso é gratuito, inclusive profissional e comercial interno, em qualquer local; cópias originais podem ser redistribuídas gratuitamente com autoria e licença preservadas. Modificação, venda e comercialização do software exigem autorização prévia e escrita de Louan Fontenele. Código-fonte disponível para consulta, não licenciado como open source.

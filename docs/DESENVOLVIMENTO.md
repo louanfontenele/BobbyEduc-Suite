@@ -10,6 +10,8 @@
 - `scripts/configure_repo.py`: monta o userscript a partir de `src/`, embute as notas da versão atual do `CHANGELOG.md` (aviso de novidades), configura URLs públicas e gera `dist/bobbyeduc-suite.user.js` e `dist/bobbyeduc-suite.meta.js`.
 - `tests/`: `unit.test.cjs` (Node, funções puras) e testes de regressão com HTML fictício, localStorage/Web Locks/handle de arquivos simulados. Não contém dados do sistema real.
 
+Ícones: `src/app/01b-icons.js` é gerado com `npm i --no-save lucide-static && node scripts/icons.mjs` (mapa de nomes no próprio script). Licença em `THIRD_PARTY_NOTICES.md`.
+
 Fluxo: edite `src/`, rode `python scripts/configure_repo.py`, depois `node --test tests/unit.test.cjs` e os `tests/test_*.py`.
 - `.github/workflows/`: um único workflow de testes, acionado por alterações técnicas em `main` ou manualmente, com publicação manual opcional. Não é necessário executar Actions para distribuir uma atualização já gerada e publicada.
 

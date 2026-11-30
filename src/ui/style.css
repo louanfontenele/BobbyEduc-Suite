@@ -17,7 +17,7 @@
   /* Launcher (outside the panel: fixed brand colors work on both themes) */
   .launcher{display:flex;align-items:center;gap:8px;width:100%;min-width:0;min-height:40px;padding:9px 12px;background:#1e2b52;color:#fff;border:1px solid #ffffff38;border-radius:12px;box-shadow:0 6px 18px #0f172a33;text-align:left;cursor:pointer;font:600 13px/1.35 inherit;transition:background .15s ease,transform .15s ease}
   .launcher:hover{background:#2c3d6f}.launcher:active{transform:translateY(1px)}.launcher:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
-  .launcher .launch-title{flex:1;min-width:0;overflow-wrap:anywhere}.launcher .launch-icon{flex:none;width:17px;height:17px}.launcher .launch-plus{flex:none;font-size:17px;line-height:1;font-weight:400}
+  .launcher .launch-title{flex:1;min-width:0;overflow-wrap:anywhere}.launcher .launch-icon{flex:none;width:18px;height:18px;flex-basis:18px;vertical-align:middle}.launcher .launch-plus{flex:none;display:inline-flex;opacity:.85}.launcher .launch-plus-icon{width:16px;height:16px}
 
   /* Panel shell */
   .panel{display:flex;flex-direction:column;min-width:0;max-height:var(--be-available-height,calc(100vh - 32px));background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:var(--shadow)}
