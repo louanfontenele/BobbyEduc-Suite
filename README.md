@@ -2,7 +2,7 @@
 
 **Reabertura rápida de diários escolares, com gestão local de histórico.**
 
-![Versão](https://img.shields.io/badge/versão-3.7.0-4f46e5) ![Userscript](https://img.shields.io/badge/userscript-JavaScript-f7df1e) ![Armazenamento](https://img.shields.io/badge/dados-locais-16803c) [![Licença de uso](https://img.shields.io/badge/licen%C3%A7a-uso%20gratuito-blue)](LICENSE)
+![Versão](https://img.shields.io/badge/versão-3.8.0-4f46e5) ![Userscript](https://img.shields.io/badge/userscript-JavaScript-f7df1e) ![Armazenamento](https://img.shields.io/badge/dados-locais-16803c) [![Licença de uso](https://img.shields.io/badge/licen%C3%A7a-uso%20gratuito-blue)](LICENSE)
 
 [![Testes](https://github.com/louanfontenele/BobbyEduc-Suite/actions/workflows/configure-updates.yml/badge.svg?branch=main)](https://github.com/louanfontenele/BobbyEduc-Suite/actions/workflows/configure-updates.yml) [![Estrelas no GitHub](https://img.shields.io/github/stars/louanfontenele/BobbyEduc-Suite?style=flat&label=Estrelas)](https://github.com/louanfontenele/BobbyEduc-Suite/stargazers)
 
@@ -40,7 +40,7 @@ O modo fica desligado por padrão. O intervalo é salvo, mas a autorização per
 
 ## Recursos
 
-| Área | Disponível na 3.7.0 |
+| Área | Disponível na 3.8.0 |
 |---|---|
 | Reabertura | Carregamento ao abrir, seleção padrão, prazo automático, datas rápidas, confirmação compacta, modo direto opcional, automação contínua com recarga programada, teste real de um diário |
 | Filtros | Professor, escola, turma, disciplina e período, busca global inclusive por motivos lidos, agrupamento e perfis salvos |
@@ -155,6 +155,8 @@ python tests/test_ui35.py
 python tests/test_v36.py
 python tests/test_recovery.py
 python tests/test_autoinclude.py
+python tests/test_review.py
+python tests/test_chaos.py 1 40   # cenários aleatórios; use outra faixa de sementes para explorar mais
 ```
 
 Os testes usam exclusivamente dados e páginas fictícios. Não simulam uma autenticação real nem garantem compatibilidade de futuras versões do BobbyEduc. O monitoramento simples observa somente a tabela aberta. O modo contínuo opcional faz recarga da página no intervalo autorizado e opera a interface oficial; não funciona com o navegador fechado e pode sofrer atrasos em abas suspensas. Regras exibem sugestões, não impõem alterações. A fila permite selecionar registros restantes para uma **nova confirmação**, não retoma cegamente um lote.

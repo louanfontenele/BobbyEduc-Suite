@@ -9,9 +9,16 @@ const visible = el =>
   !el.closest('[hidden]');
 const usable = el => visible(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true';
 const all = (sel, root = document) => [...root.querySelectorAll(sel)];
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Test hook: only the synthetic test pages (fixture host or about:blank) may shorten waits, 0.05 to 1.
+// Real BobbyEduc domains always run at 1, whatever the page sets.
+const timeScale = (() => {
+  const v = Number(window.__beTimeScale);
+  const testPage = location.hostname === 'fixture.bobbyeduc.com.br' || location.protocol === 'about:';
+  return testPage && v >= 0.05 && v < 1 ? v : 1;
+})();
+const sleep = ms => new Promise(r => setTimeout(r, ms * timeScale));
 const waitFor = async (fn, desc, timeout = 15000) => {
-  const end = Date.now() + timeout;
+  const end = Date.now() + timeout * timeScale;
   while (Date.now() < end) {
     const result = fn();
     if (result) return result;
@@ -84,14 +91,29 @@ function scan(table) {
     if (!action) continue;
     const cells = [...tr.cells].slice(0, 5).map(txt);
     if (cells.length !== 5 || cells.some(v => !v)) throw new Error('Linha com estrutura inesperada.');
-    // A identidade usa os cinco campos da tabela. Duplicatas bloqueiam o lote.
-    rows.push({ key: JSON.stringify(cells.map(norm)), cells, action });
+    // A identidade usa os cinco campos da tabela. Pedidos repetidos do mesmo diário (mesmos cinco campos)
+    // não podem ser distinguidos: só o primeiro é processável; os demais ficam marcados e bloqueados,
+    // sem impedir o resto da lista. Depois que o primeiro sai da lista, o próximo passa a ser único.
+    const base = JSON.stringify(cells.map(norm));
+    const seen = rows.filter(r => r.base === base).length;
+    rows.push({ key: seen ? base + '#' + (seen + 1) : base, base, cells, action, duplicate: seen > 0 });
   }
-  if (new Set(rows.map(r => r.key)).size !== rows.length)
-    throw new Error(
-      'Solicitacoes com os mesmos cinco campos. Nao e seguro distinguir essas linhas; use o sistema manualmente.',
-    );
   return rows;
+}
+// Any other visible system alert (an error message after Save, for example), with its text and OK button.
+const alertSelector = '.swal2-popup, .sweet-alert, .swal-modal, [role="alertdialog"]';
+function otherAlert(ignore = new Set()) {
+  const roots = all(alertSelector).filter(visible);
+  for (const root of roots) {
+    if (ignore.has(root)) continue;
+    const text = txt(root);
+    if (!text || norm(text).includes('solicitacao atendida com sucesso')) continue;
+    const ok =
+      button(root, 'OK') ||
+      unique(all('button.swal2-confirm, button.confirm, button.swal-button--confirm', root).filter(usable), 'confirmação do aviso');
+    return { root, ok, text: text.replace(/\s*OK\s*$/i, '').slice(0, 300) };
+  }
+  return null;
 }
 function successAlert() {
   const expected = 'solicitacao atendida com sucesso';

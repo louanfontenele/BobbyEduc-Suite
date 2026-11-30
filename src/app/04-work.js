@@ -4,7 +4,9 @@ function update() {
     ? paused
       ? 'BobbyEduc · Pausado'
       : 'BobbyEduc · Executando…'
-    : 'BobbyEduc Suite' + (snapshot.length ? ' · ' + snapshot.length : '');
+    : monitorVisible.count
+      ? 'BobbyEduc · +' + monitorVisible.count + (monitorVisible.count === 1 ? ' nova' : ' novas')
+      : 'BobbyEduc Suite' + (snapshot.length ? ' · ' + snapshot.length : '');
   const f = filtered(),
     q = queue();
   $('total').textContent = snapshot.length;
@@ -65,6 +67,7 @@ function update() {
   iconLabel($('pause'), paused ? 'play' : 'pause', paused ? 'Continuar' : 'Pausar');
   $('stop').hidden = !running || !['batch', 'reasons'].includes(operation);
   all('button,input,select,textarea', $('work')).forEach(el => (el.disabled = running));
+  all('label.item-blocked input', $('work')).forEach(el => (el.disabled = true));
   $('test').disabled = $('start').disabled = running || locked || !q.length;
   $('reasons').disabled = running || locked || !f.length;
   $('export').disabled = running || !snapshot.length;
@@ -153,11 +156,13 @@ function render() {
       last = r.cells[+g];
       frag.append(make('div', last, 'group'));
     }
-    const l = make('label', undefined, 'item'),
+    const l = make('label', undefined, r.duplicate ? 'item item-blocked' : 'item'),
       c = make('input');
     c.type = 'checkbox';
     c.checked = selected.has(r.key);
+    c.disabled = !!r.duplicate;
     c.onchange = () => {
+      if (r.duplicate) c.checked = false;
       c.checked ? selected.add(r.key) : selected.delete(r.key);
       update();
     };
@@ -172,6 +177,8 @@ function render() {
         'reason',
       ),
     );
+    if (r.duplicate)
+      detail.append(make('small', 'Pedido repetido do mesmo diário: bloqueado neste carregamento.', 'warning'));
     l.append(c, detail);
     frag.append(l);
   }
@@ -272,6 +279,7 @@ $('scan').onclick = async () => {
   loadedOnce = true;
   paused = false;
   monitorVisible.last = '';
+  monitorVisible.count = 0;
   operation = 'scan';
   running = true;
   stopping = false;
@@ -287,16 +295,19 @@ $('scan').onclick = async () => {
     snapshot = scan(t);
     year = currentYear(t);
     resetFilters();
-    snapshot.forEach(r => selected.add(r.key));
+    snapshot.forEach(r => r.duplicate || selected.add(r.key));
     locked = false;
     const settled = await reconcileUncertain();
     log(
       snapshot.length
-        ? `${snapshot.length === 1 ? '1 solicitação carregada e selecionada' : snapshot.length + ' solicitações carregadas e selecionadas'}. Desmarque as que não desejar reabrir.`
+        ? (selected.size === snapshot.length
+            ? `${snapshot.length === 1 ? '1 solicitação carregada e selecionada' : snapshot.length + ' solicitações carregadas e selecionadas'}.`
+            : `${plural(snapshot.length, 'solicitação carregada', 'solicitações carregadas')}, ${plural(selected.size, 'selecionada', 'selecionadas')}.`) +
+          ' Desmarque as que não desejar reabrir.'
         : 'Nenhuma solicitação pendente na lista carregada. Recarregue quando houver novas solicitações.',
       true,
     );
-    if (settled)
+    if (settled?.done || settled?.retry)
       log(
         'Tentativas interrompidas conferidas: ' +
           plural(settled.done, 'já tinha sido salva', 'já tinham sido salvas') +
@@ -305,6 +316,24 @@ $('scan').onclick = async () => {
           ' e ' +
           (settled.retry === 1 ? 'está liberada' : 'estão liberadas') +
           ' para reabrir de novo.',
+      );
+    if (settled?.samePage)
+      log(
+        plural(settled.samePage, 'tentativa sem confirmação', 'tentativas sem confirmação') +
+          ' nesta página: recarregue a página (F5) para o script conferir com a lista atualizada do sistema. Os outros diários podem ser reabertos normalmente.',
+      );
+    if (settled?.recent)
+      log(
+        plural(settled.recent, 'tentativa recente', 'tentativas recentes') +
+          ' ainda pode estar em andamento no sistema: aguarde 1 minuto, recarregue a página (F5) e carregue de novo.',
+      );
+    const dups = snapshot.filter(r => r.duplicate).length;
+    if (dups)
+      log(
+        plural(dups, 'pedido repetido', 'pedidos repetidos') +
+          ' do mesmo diário (mesmos cinco campos) ' +
+          (dups === 1 ? 'ficou bloqueado' : 'ficaram bloqueados') +
+          '. Só o primeiro de cada diário é reaberto agora; o repetido pode ser tratado no próximo carregamento.',
       );
   } catch (e) {
     loadedOnce = false;
@@ -331,7 +360,7 @@ $('clearfilters').onclick = () => {
   render();
 };
 $('all').onclick = () => {
-  filtered().forEach(r => selected.add(r.key));
+  filtered().forEach(r => r.duplicate || selected.add(r.key));
   render();
 };
 $('none').onclick = () => {

@@ -5,7 +5,9 @@ function xlsx(data) {
     rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
     pkg = 'http://schemas.openxmlformats.org/package/2006/relationships',
     head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
-  const widths = [27, 9, 17, 34, 42, 25, 42, 10, 55, 45, 15, 33, 27, 23, 45];
+  // One width per column; the column letter and the autofilter range follow the column count.
+  const widths = [27, 9, 17, 34, 42, 25, 42, 10, 55, 45, 15, 33, 27, 23, 45, 55].slice(0, columns.length);
+  const lastCol = String.fromCharCode(64 + columns.length);
   const sheet = rows
     .map(
       (r, i) =>
@@ -30,7 +32,7 @@ function xlsx(data) {
       `<styleSheet xmlns="${ns}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF23335D"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
     'xl/worksheets/sheet1.xml':
       head +
-      `<worksheet xmlns="${ns}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="16"/><cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sheet}</sheetData><autoFilter ref="A1:O${rows.length}"/></worksheet>`,
+      `<worksheet xmlns="${ns}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="16"/><cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sheet}</sheetData><autoFilter ref="A1:${lastCol}${rows.length}"/></worksheet>`,
   });
 }
 function reportBlob(data, format, kind) {
@@ -103,10 +105,17 @@ function historyFiltered() {
     );
   });
 }
+// Teacher name plus a colored status pill (confirmed, not saved, waiting for confirmation).
+function statusTitle(r) {
+  const b = make('b', r.professor + ' '),
+    tone = r.status === STATUS.confirmed ? 'ok' : r.status === STATUS.notSaved ? 'bad' : 'warn';
+  b.append(make('span', r.status, 'pill pill-' + tone));
+  return b;
+}
 function renderHistory() {
   const rows = historyFiltered();
   $('historycount').textContent =
-    `${rows.length} de ${history.length} operações · ${history.filter(r => r.status === STATUS.confirmed).length} confirmadas`;
+    `${rows.length} de ${plural(history.length, 'operação', 'operações')} · ${plural(history.filter(r => r.status === STATUS.confirmed).length, 'confirmada', 'confirmadas')}`;
   $('historyitems').replaceChildren();
   const pages = Math.max(1, Math.ceil(rows.length / 50));
   historyPage = Math.min(historyPage, pages - 1);
@@ -116,7 +125,7 @@ function renderHistory() {
   for (const r of rows.slice(historyPage * 50, (historyPage + 1) * 50)) {
     const e = make('div', undefined, 'item historyrow');
     e.append(
-      make('b', r.professor + ' · ' + r.status),
+      statusTitle(r),
       make('small', `${r.escola} · ${r.turma} · ${r.disciplina} · P${r.periodo} · ID ${r.id}`),
       make(
         'small',

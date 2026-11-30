@@ -49,11 +49,13 @@ with sync_playwright() as pw:
     b = pw.chromium.launch(**({'executable_path': os.environ['CHROMIUM_PATH']} if os.environ.get('CHROMIUM_PATH') else {}), args=['--no-sandbox'])
 
     # A. The save never reached the system: after reload, Carregar frees JOELIA and the whole batch completes.
-    ctx = b.new_context(); ctx.route(url, lambda r: r.fulfill(status=200, content_type='text/html; charset=utf-8', body=html))
+    ctx = b.new_context(); ctx.add_init_script('window.__beTimeScale=0.2'); ctx.route(url, lambda r: r.fulfill(status=200, content_type='text/html; charset=utf-8', body=html))
     p = ctx.new_page(); p.set_default_timeout(10000); p.on('dialog', lambda d: d.accept()); l = lambda x: p.locator('#be-lote-host').locator(x)
     interrupted_batch(p, 'lost')
     assert p.evaluate('saves') == []
     p.reload(); l('#launcher').click(); chosen(p, '3')
+    assert 'aguarde 1 minuto' in text(p, 'log'), text(p, 'log')  # a recent attempt could still be in flight
+    p.wait_for_timeout(12500); p.reload(); l('#launcher').click(); chosen(p, '3')
     assert 'não foi salva' in text(p, 'log') and 'liberada' in text(p, 'log'), text(p, 'log')
     hist = p.evaluate(IDB)
     assert [h['status'] for h in hist] == ['Não salva (continuou na lista)'] and 'Continuou na lista' in hist[0]['verificacao'], hist
@@ -68,10 +70,10 @@ with sync_playwright() as pw:
     ctx.close()
 
     # B. The system saved it but the answer was lost: after reload JOELIA is gone and is recorded as confirmed.
-    ctx = b.new_context(); ctx.route(url, lambda r: r.fulfill(status=200, content_type='text/html; charset=utf-8', body=html))
+    ctx = b.new_context(); ctx.add_init_script('window.__beTimeScale=0.2'); ctx.route(url, lambda r: r.fulfill(status=200, content_type='text/html; charset=utf-8', body=html))
     p = ctx.new_page(); p.set_default_timeout(10000); p.on('dialog', lambda d: d.accept()); l = lambda x: p.locator('#be-lote-host').locator(x)
     interrupted_batch(p, 'silent')
-    p.reload(); l('#launcher').click(); chosen(p, '2')
+    p.wait_for_timeout(12500); p.reload(); l('#launcher').click(); chosen(p, '2')
     assert 'já tinha sido salva' in text(p, 'log'), text(p, 'log')
     hist = p.evaluate(IDB)
     assert len(hist) == 1 and hist[0]['status'] == 'Reabertura confirmada' and hist[0]['confirmadoEm'], hist
@@ -81,7 +83,7 @@ with sync_playwright() as pw:
     ctx.close()
 
     # C. A system form left open (untouched) no longer makes Carregar return 0; a filled form is never closed.
-    ctx = b.new_context(); ctx.route(url, lambda r: r.fulfill(status=200, content_type='text/html; charset=utf-8', body=html))
+    ctx = b.new_context(); ctx.add_init_script('window.__beTimeScale=0.2'); ctx.route(url, lambda r: r.fulfill(status=200, content_type='text/html; charset=utf-8', body=html))
     p = ctx.new_page(); p.set_default_timeout(10000); p.on('dialog', lambda d: d.accept()); l = lambda x: p.locator('#be-lote-host').locator(x)
     p.goto(url); p.click('text=Ver solicitações'); p.evaluate('openRow(2)')
     l('#launcher').click(); chosen(p, '3')

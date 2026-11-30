@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BobbyEduc - Reabertura de diarios em lote
 // @namespace    local.bobbyeduc.chapadinha
-// @version      3.7.0
+// @version      3.8.0
 // @author       Louan Fontenele
 // @copyright    Louan Fontenele
 // @license      BobbyEduc Suite License 1.0; https://github.com/louanfontenele/BobbyEduc-Suite/blob/main/LICENSE
@@ -416,9 +416,16 @@ const visible = el =>
   !el.closest('[hidden]');
 const usable = el => visible(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true';
 const all = (sel, root = document) => [...root.querySelectorAll(sel)];
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Test hook: only the synthetic test pages (fixture host or about:blank) may shorten waits, 0.05 to 1.
+// Real BobbyEduc domains always run at 1, whatever the page sets.
+const timeScale = (() => {
+  const v = Number(window.__beTimeScale);
+  const testPage = location.hostname === 'fixture.bobbyeduc.com.br' || location.protocol === 'about:';
+  return testPage && v >= 0.05 && v < 1 ? v : 1;
+})();
+const sleep = ms => new Promise(r => setTimeout(r, ms * timeScale));
 const waitFor = async (fn, desc, timeout = 15000) => {
-  const end = Date.now() + timeout;
+  const end = Date.now() + timeout * timeScale;
   while (Date.now() < end) {
     const result = fn();
     if (result) return result;
@@ -491,14 +498,29 @@ function scan(table) {
     if (!action) continue;
     const cells = [...tr.cells].slice(0, 5).map(txt);
     if (cells.length !== 5 || cells.some(v => !v)) throw new Error('Linha com estrutura inesperada.');
-    // A identidade usa os cinco campos da tabela. Duplicatas bloqueiam o lote.
-    rows.push({ key: JSON.stringify(cells.map(norm)), cells, action });
+    // A identidade usa os cinco campos da tabela. Pedidos repetidos do mesmo diário (mesmos cinco campos)
+    // não podem ser distinguidos: só o primeiro é processável; os demais ficam marcados e bloqueados,
+    // sem impedir o resto da lista. Depois que o primeiro sai da lista, o próximo passa a ser único.
+    const base = JSON.stringify(cells.map(norm));
+    const seen = rows.filter(r => r.base === base).length;
+    rows.push({ key: seen ? base + '#' + (seen + 1) : base, base, cells, action, duplicate: seen > 0 });
   }
-  if (new Set(rows.map(r => r.key)).size !== rows.length)
-    throw new Error(
-      'Solicitacoes com os mesmos cinco campos. Nao e seguro distinguir essas linhas; use o sistema manualmente.',
-    );
   return rows;
+}
+// Any other visible system alert (an error message after Save, for example), with its text and OK button.
+const alertSelector = '.swal2-popup, .sweet-alert, .swal-modal, [role="alertdialog"]';
+function otherAlert(ignore = new Set()) {
+  const roots = all(alertSelector).filter(visible);
+  for (const root of roots) {
+    if (ignore.has(root)) continue;
+    const text = txt(root);
+    if (!text || norm(text).includes('solicitacao atendida com sucesso')) continue;
+    const ok =
+      button(root, 'OK') ||
+      unique(all('button.swal2-confirm, button.confirm, button.swal-button--confirm', root).filter(usable), 'confirmação do aviso');
+    return { root, ok, text: text.replace(/\s*OK\s*$/i, '').slice(0, 300) };
+  }
+  return null;
 }
 function successAlert() {
   const expected = 'solicitacao atendida com sucesso';
@@ -889,10 +911,17 @@ shadow.innerHTML = `<style>
   .whatsnew ul{margin:8px 0 0;padding-left:18px;max-height:180px;overflow:auto;font-size:12px;line-height:1.5}
   .whatsnew li{margin:3px 0}
   #reviewinclude{background:var(--accent-soft);color:var(--ink)}
+  /* Status pills in the history; blocked (repeated) requests in the list */
+  .pill{display:inline-block;margin-left:4px;padding:1px 8px;border-radius:99px;font-size:11px;font-weight:600;vertical-align:1px;border:1px solid transparent}
+  .pill-ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 12%,transparent);border-color:color-mix(in srgb,var(--ok) 30%,transparent)}
+  .pill-warn{color:var(--warn);background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 30%,transparent)}
+  .pill-bad{color:var(--danger);background:var(--danger-soft);border-color:color-mix(in srgb,var(--danger) 30%,transparent)}
+  label.item.item-blocked{cursor:not-allowed;background:var(--warn-soft)}
+  label.item.item-blocked b,label.item.item-blocked>span>small:first-of-type{opacity:.75}
 </style>
 <button class="launcher" id="launcher" type="button" aria-label="Abrir automação BobbyEduc" aria-controls="panel" aria-expanded="false"><span class="launch-icon"></span><span class="launch-title" id="launchTitle">BobbyEduc · Automação</span><span class="launch-plus" aria-hidden="true">+</span></button>
 <div class="panel" id="panel" hidden>
-<header><div><strong>BobbyEduc Suite</strong><small>Gestão de reaberturas · v3.7.0</small></div><button id="theme" aria-label="Alternar tema" title="Alternar tema">◐</button><button id="toggle" type="button" aria-label="Minimizar automação" title="Minimizar painel (Alt+Shift+B)" aria-keyshortcuts="Alt+Shift+B">−</button></header>
+<header><div><strong>BobbyEduc Suite</strong><small>Gestão de reaberturas · v3.8.0</small></div><button id="theme" aria-label="Alternar tema" title="Alternar tema">◐</button><button id="toggle" type="button" aria-label="Minimizar automação" title="Minimizar painel (Alt+Shift+B)" aria-keyshortcuts="Alt+Shift+B">−</button></header>
 <main id="main">
   
 <div id="whatsnew" class="whatsnew" role="region" aria-labelledby="whatsnewtitle" hidden><div class="whatsnew-head"><strong id="whatsnewtitle"></strong><button id="whatsnewok" type="button">Entendi</button></div><ul id="whatsnewlist"></ul></div>
@@ -952,7 +981,7 @@ shadow.innerHTML = `<style>
 <div id="ruleitems"></div><button id="rulesuggest">Consultar sugestões para seleção</button>
 <div id="ruleoutput" class="hint"></div></details>
   
-<details class="section"><summary>Configurações, diagnóstico e créditos</summary><div class="row"><button id="configexport">Exportar ajustes</button><button id="configimport">Importar ajustes</button></div><input id="configfile" type="file" accept=".json" hidden><div class="row"><button id="diagnose">Verificar página</button><button id="capture">Capturar estrutura (anonimizada)</button></div><div class="hint">A captura baixa um HTML só com a estrutura da página (tags, ids, classes e rótulos de botões). Nomes, turmas, motivos e valores digitados são trocados por caracteres genéricos. Capture com a lista aberta, com um formulário aberto e com o aviso de sucesso. Confira o arquivo antes de enviar.</div><pre id="diagout" class="log"></pre><div class="hint">BobbyEduc Suite 3.7.0 · Autor: Louan Fontenele · Licença de uso própria · Projeto independente.</div></details></div>
+<details class="section"><summary>Configurações, diagnóstico e créditos</summary><div class="row"><button id="configexport">Exportar ajustes</button><button id="configimport">Importar ajustes</button></div><input id="configfile" type="file" accept=".json" hidden><div class="row"><button id="diagnose">Verificar página</button><button id="capture">Capturar estrutura (anonimizada)</button></div><div class="hint">A captura baixa um HTML só com a estrutura da página (tags, ids, classes e rótulos de botões). Nomes, turmas, motivos e valores digitados são trocados por caracteres genéricos. Capture com a lista aberta, com um formulário aberto e com o aviso de sucesso. Confira o arquivo antes de enviar.</div><pre id="diagout" class="log"></pre><div class="hint">BobbyEduc Suite 3.8.0 · Autor: Louan Fontenele · Licença de uso própria · Projeto independente.</div></details></div>
   
 <div id="processcontrols" hidden><div class="bar" id="progressbar" role="progressbar" aria-label="Progresso do lote" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
 <div id="progress"></div></div><div class="row"><button id="pause" hidden disabled>Pausar</button><button id="stop" class="stop" hidden disabled>Parar após a atual</button></div></div>
@@ -1088,8 +1117,8 @@ for (const [id, label] of Object.entries({
 // Keep the quick action above optional filters; the deadline is repeated here for review.
 $('work').querySelector('.stats').after($('workactions'));
 // Estado, preferências, ajustes e armazenamento local.
-const VERSION = "3.7.0";
-const RELEASE_NOTES = ["Novas solicitações que aparecerem durante a reabertura (outros professores pedindo) entram sozinhas no fim do lote, se passarem pelos filtros do lote. Vale também para a automação contínua.", "Opção em Ajustes, Uso diário, para desligar a inclusão automática; o popup de confirmação avisa quando ela está ativa.", "Linhas desmarcadas no início, Testar 1 e um novo pedido de diário já reaberto no mesmo lote nunca entram sozinhos; limite de 200 inclusões por lote.", "Correção: se um novo pedido do mesmo diário aparecia enquanto ele era salvo, o lote parava mesmo com \"Solicitação atendida com sucesso\". Agora a mensagem do sistema confirma e o novo pedido fica para o próximo lote.", "A notificação da automação contínua conta os diários realmente reabertos no ciclo."];
+const VERSION = "3.8.0";
+const RELEASE_NOTES = ["Correção grave: depois de um Salvar sem resposta, clicar em Carregar sem recarregar a página podia reabrir o mesmo diário duas vezes, porque a tabela na tela ainda era a antiga. Agora a conferência só usa a lista depois de recarregar a página (F5), e só depois de 1 minuto da tentativa.", "Correção: dois pedidos iguais do mesmo diário bloqueavam a lista inteira. Agora só o repetido fica bloqueado (marcado na lista) e o resto é reaberto normalmente; no carregamento seguinte ele é liberado.", "Quando o sistema responde com uma mensagem de erro ao salvar, o script reconhece na hora: mostra a mensagem, fecha o aviso e o formulário, marca como não salva e libera para tentar de novo, sem esperar nem exigir F5.", "Correção: a planilha Excel deixava a coluna Verificação automática fora do filtro.", "Histórico com etiqueta colorida para cada situação; Painel mostra também as não salvas; mensagens de carregamento mostram quantas foram selecionadas.", "Botão flutuante mantém o aviso de novas solicitações do monitoramento."];
 const storageKey = 'bobbyeduc.reabertura.v2.history',
   prefsKey = 'bobbyeduc.reabertura.v2.prefs';
 function readStore(key, fallback) {
@@ -1345,27 +1374,66 @@ historyChannel?.addEventListener('message', async () => {
 // Settles attempts left "pending" by a dropped connection, a reload or a closed tab, using the list just
 // loaded: still listed = the save never reached the system (safe to try again); gone from the list =
 // the request was answered, the same signal a normal batch uses to confirm.
+// Only a list from a newer page load is trusted: in the same page the system does not refresh the table
+// without an answer, so a stale row could look "not saved". Recent attempts also wait, so a slow request
+// still in flight is not mistaken for a lost one.
+const pageSession = crypto.randomUUID?.() || String(Math.random()).slice(2);
+const settleAfterMs = 60000;
 async function reconcileUncertain() {
   const pend = history.filter(h => h.status === STATUS.pending && (!year || !h.year || h.year === year));
   if (!pend.length) return null;
-  const now = new Date().toISOString();
+  const nowMs = Date.now(),
+    now = new Date(nowMs).toISOString();
   let retry = 0,
-    done = 0;
+    done = 0,
+    samePage = 0,
+    recent = 0;
   for (const h of pend) {
-    if (snapshot.some(r => sameDiary(h, r))) {
+    if (h.sessao === pageSession) {
+      samePage++;
+      continue;
+    }
+    if (nowMs - Date.parse(h.timestamp) < settleAfterMs * timeScale) {
+      recent++;
+      continue;
+    }
+    const listed = snapshot.filter(r => sameDiary(h, r));
+    // The same diary may be listed again because a teacher sent a new request. Read the request id of each
+    // listed row (open and close its form, nothing is saved) and compare it with the id of the attempt.
+    let sameRequest = listed.length > 0 && !h.id;
+    if (listed.length && h.id) {
+      try {
+        for (const r of listed) {
+          const f = await openRow(r);
+          const id = f.suffix;
+          if (!(await closeForm())) throw Error('formulário não fechou');
+          if (id === h.id) sameRequest = true;
+        }
+      } catch {
+        await closeForm();
+        continue; // could not check now: stays pending, nothing is assumed
+      }
+    }
+    if (sameRequest) {
       h.status = STATUS.notSaved;
-      h.verificacao = 'Continuou na lista ao carregar de novo: não foi salva e pode ser reaberta.';
+      h.verificacao = 'Continuou na lista ao carregar a página de novo: não foi salva e pode ser reaberta.';
       retry++;
+    } else if (listed.length) {
+      h.status = STATUS.confirmed;
+      h.confirmadoEm = now;
+      h.verificacao =
+        'Confirmada ao carregar a página de novo: o pedido original saiu da lista; o diário tem um novo pedido, que é outra solicitação.';
+      done++;
     } else {
       h.status = STATUS.confirmed;
       h.confirmadoEm = now;
-      h.verificacao = 'Confirmada ao carregar de novo: saiu da lista de pendentes depois da tentativa.';
+      h.verificacao = 'Confirmada ao carregar a página de novo: saiu da lista de pendentes depois da tentativa.';
       done++;
     }
     h.verificadoEm = now;
   }
-  await storeHistory();
-  return { retry, done };
+  if (retry || done) await storeHistory();
+  return { retry, done, samePage, recent };
 }
 // Aba Solicitações: filtros, lista, leitura de motivos, viewport e controles do painel.
 function update() {
@@ -1373,7 +1441,9 @@ function update() {
     ? paused
       ? 'BobbyEduc · Pausado'
       : 'BobbyEduc · Executando…'
-    : 'BobbyEduc Suite' + (snapshot.length ? ' · ' + snapshot.length : '');
+    : monitorVisible.count
+      ? 'BobbyEduc · +' + monitorVisible.count + (monitorVisible.count === 1 ? ' nova' : ' novas')
+      : 'BobbyEduc Suite' + (snapshot.length ? ' · ' + snapshot.length : '');
   const f = filtered(),
     q = queue();
   $('total').textContent = snapshot.length;
@@ -1434,6 +1504,7 @@ function update() {
   iconLabel($('pause'), paused ? 'play' : 'pause', paused ? 'Continuar' : 'Pausar');
   $('stop').hidden = !running || !['batch', 'reasons'].includes(operation);
   all('button,input,select,textarea', $('work')).forEach(el => (el.disabled = running));
+  all('label.item-blocked input', $('work')).forEach(el => (el.disabled = true));
   $('test').disabled = $('start').disabled = running || locked || !q.length;
   $('reasons').disabled = running || locked || !f.length;
   $('export').disabled = running || !snapshot.length;
@@ -1522,11 +1593,13 @@ function render() {
       last = r.cells[+g];
       frag.append(make('div', last, 'group'));
     }
-    const l = make('label', undefined, 'item'),
+    const l = make('label', undefined, r.duplicate ? 'item item-blocked' : 'item'),
       c = make('input');
     c.type = 'checkbox';
     c.checked = selected.has(r.key);
+    c.disabled = !!r.duplicate;
     c.onchange = () => {
+      if (r.duplicate) c.checked = false;
       c.checked ? selected.add(r.key) : selected.delete(r.key);
       update();
     };
@@ -1541,6 +1614,8 @@ function render() {
         'reason',
       ),
     );
+    if (r.duplicate)
+      detail.append(make('small', 'Pedido repetido do mesmo diário: bloqueado neste carregamento.', 'warning'));
     l.append(c, detail);
     frag.append(l);
   }
@@ -1641,6 +1716,7 @@ $('scan').onclick = async () => {
   loadedOnce = true;
   paused = false;
   monitorVisible.last = '';
+  monitorVisible.count = 0;
   operation = 'scan';
   running = true;
   stopping = false;
@@ -1656,16 +1732,19 @@ $('scan').onclick = async () => {
     snapshot = scan(t);
     year = currentYear(t);
     resetFilters();
-    snapshot.forEach(r => selected.add(r.key));
+    snapshot.forEach(r => r.duplicate || selected.add(r.key));
     locked = false;
     const settled = await reconcileUncertain();
     log(
       snapshot.length
-        ? `${snapshot.length === 1 ? '1 solicitação carregada e selecionada' : snapshot.length + ' solicitações carregadas e selecionadas'}. Desmarque as que não desejar reabrir.`
+        ? (selected.size === snapshot.length
+            ? `${snapshot.length === 1 ? '1 solicitação carregada e selecionada' : snapshot.length + ' solicitações carregadas e selecionadas'}.`
+            : `${plural(snapshot.length, 'solicitação carregada', 'solicitações carregadas')}, ${plural(selected.size, 'selecionada', 'selecionadas')}.`) +
+          ' Desmarque as que não desejar reabrir.'
         : 'Nenhuma solicitação pendente na lista carregada. Recarregue quando houver novas solicitações.',
       true,
     );
-    if (settled)
+    if (settled?.done || settled?.retry)
       log(
         'Tentativas interrompidas conferidas: ' +
           plural(settled.done, 'já tinha sido salva', 'já tinham sido salvas') +
@@ -1674,6 +1753,24 @@ $('scan').onclick = async () => {
           ' e ' +
           (settled.retry === 1 ? 'está liberada' : 'estão liberadas') +
           ' para reabrir de novo.',
+      );
+    if (settled?.samePage)
+      log(
+        plural(settled.samePage, 'tentativa sem confirmação', 'tentativas sem confirmação') +
+          ' nesta página: recarregue a página (F5) para o script conferir com a lista atualizada do sistema. Os outros diários podem ser reabertos normalmente.',
+      );
+    if (settled?.recent)
+      log(
+        plural(settled.recent, 'tentativa recente', 'tentativas recentes') +
+          ' ainda pode estar em andamento no sistema: aguarde 1 minuto, recarregue a página (F5) e carregue de novo.',
+      );
+    const dups = snapshot.filter(r => r.duplicate).length;
+    if (dups)
+      log(
+        plural(dups, 'pedido repetido', 'pedidos repetidos') +
+          ' do mesmo diário (mesmos cinco campos) ' +
+          (dups === 1 ? 'ficou bloqueado' : 'ficaram bloqueados') +
+          '. Só o primeiro de cada diário é reaberto agora; o repetido pode ser tratado no próximo carregamento.',
       );
   } catch (e) {
     loadedOnce = false;
@@ -1700,7 +1797,7 @@ $('clearfilters').onclick = () => {
   render();
 };
 $('all').onclick = () => {
-  filtered().forEach(r => selected.add(r.key));
+  filtered().forEach(r => r.duplicate || selected.add(r.key));
   render();
 };
 $('none').onclick = () => {
@@ -2022,9 +2119,10 @@ async function closeForm() {
 async function processOne(r, date, template, automatic = false) {
   if (stopping) return false;
   // Checked before opening the form. Normally empty: loading the list settles these attempts.
+  if (r.duplicate) throw Error('Pedido repetido do mesmo diário: só o primeiro pode ser processado neste carregamento.');
   if (history.some(h => h.status === STATUS.pending && sameDiary(h, r)))
     throw Error(
-      'Há uma tentativa sem confirmação para este diário. Clique em Carregar solicitações: o script confere sozinho se ela foi salva.',
+      'Há uma tentativa sem confirmação para este diário. Recarregue a página (F5) e carregue a lista: o script confere sozinho se ela foi salva.',
     );
   const f = await openRow(r);
   let saveClicked = false;
@@ -2036,7 +2134,7 @@ async function processOne(r, date, template, automatic = false) {
       throw Error('Motivo vazio: revisão manual necessária. Nenhum salvamento desta solicitação.');
     if (history.some(h => h.id === r.id && h.year === year && h.status === STATUS.pending))
       throw Error(
-        'Há uma tentativa sem confirmação para este ID. Clique em Carregar solicitações: o script confere sozinho se ela foi salva.',
+        'Há uma tentativa sem confirmação para este ID. Recarregue a página (F5) e carregue a lista: o script confere sozinho se ela foi salva.',
       );
     const option = unique(
       [...f.situation.options].filter(o => norm(o.textContent) === 'reabrir diario' && !o.disabled),
@@ -2069,7 +2167,7 @@ async function processOne(r, date, template, automatic = false) {
       return false;
     }
     if (!navigator.onLine) throw Error('Sem conexão com a internet. Nada foi salvo nesta solicitação.');
-    const entry = record(r, STATUS.pending, date, response);
+    const entry = { ...record(r, STATUS.pending, date, response), sessao: pageSession };
     history.unshift(entry);
     try {
       await storeHistory();
@@ -2077,9 +2175,32 @@ async function processOne(r, date, template, automatic = false) {
       history.shift();
       throw Error('Não foi possível gravar histórico local. Nenhum clique em Salvar foi feito nesta solicitação.');
     }
+    const alertsBefore = new Set(all(alertSelector).filter(visible));
     latest.save.click();
     saveClicked = true;
-    const success = await waitFor(successAlert, 'mensagem Solicitação atendida com sucesso', 25000);
+    const outcome = await waitFor(
+      () => {
+        const ok = successAlert();
+        if (ok) return { ok };
+        const fail = otherAlert(alertsBefore);
+        return fail ? { fail } : null;
+      },
+      'mensagem Solicitação atendida com sucesso',
+      25000,
+    );
+    if (outcome.fail) {
+      // The system itself answered with an error: nothing was saved. Close its alert and the form, record it
+      // as not saved (free to try again) and stop, showing the system's message.
+      const msg = outcome.fail.text;
+      outcome.fail.ok?.click();
+      await waitFor(() => !otherAlert(alertsBefore), 'fechamento do aviso do sistema', 6000).catch(() => {});
+      entry.status = STATUS.notSaved;
+      entry.verificacao = 'O sistema respondeu com erro ao salvar: ' + msg;
+      await storeHistory();
+      saveClicked = false;
+      throw Error('O sistema respondeu ao salvar: "' + msg + '". Nada foi salvo nesta solicitação; ela pode ser reaberta de novo.');
+    }
+    const success = outcome.ok;
     success.ok.click();
     await waitFor(() => !visible(success.root) && !formFields(), 'fechamento da confirmação');
     // Confirmation: the request leaves the list. If the same diary is listed again (a new request arrived
@@ -2126,7 +2247,7 @@ async function processOne(r, date, template, automatic = false) {
 async function waitOnline(maxMs = 10 * 60000) {
   if (navigator.onLine) return;
   log('Sem internet: aguardando a conexão voltar para continuar o lote…');
-  const end = Date.now() + maxMs;
+  const end = Date.now() + maxMs * timeScale;
   while (!navigator.onLine && !stopping && Date.now() < end) await sleep(1000);
   if (!navigator.onLine && !stopping) throw Error('A conexão não voltou em 10 minutos.');
   if (!stopping) {
@@ -2156,7 +2277,7 @@ function batchIncluder(test) {
     }
     const out = [];
     for (const r of fresh) {
-      if (seen.has(r.key)) continue;
+      if (seen.has(r.key) || r.duplicate) continue;
       seen.add(r.key);
       const passes =
         filters.every((s, i) => openDims[i] || s.has(norm(r.cells[i]))) &&
@@ -2295,12 +2416,12 @@ async function runCore(test, automatic = false) {
     locked = true;
     const netHint =
       !navigator.onLine || /Tempo esgotado|conex/i.test(e.message)
-        ? ' Se a internet caiu: quando voltar, recarregue a página ou clique em Carregar solicitações. O script confere sozinho o que foi salvo e libera para nova tentativa o que não foi.'
+        ? ' Se a internet caiu: quando voltar, recarregue a página (F5) e carregue a lista. O script confere sozinho o que foi salvo e libera para nova tentativa o que não foi.'
         : '';
     log(
       `INTERROMPIDO: ${e.message}\n${plural(n, 'confirmado', 'confirmados')}.` +
         (e.saveClicked
-          ? ' A última solicitação teve o Salvar clicado sem confirmação; ela será conferida ao carregar a lista de novo.'
+          ? ' A última solicitação teve o Salvar clicado sem confirmação; ela será conferida depois de recarregar a página (F5).'
           : ' Nada foi salvo na solicitação em que parou.') +
         netHint +
         ' Não haverá nova tentativa automática.',
@@ -2338,7 +2459,9 @@ function xlsx(data) {
     rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
     pkg = 'http://schemas.openxmlformats.org/package/2006/relationships',
     head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
-  const widths = [27, 9, 17, 34, 42, 25, 42, 10, 55, 45, 15, 33, 27, 23, 45];
+  // One width per column; the column letter and the autofilter range follow the column count.
+  const widths = [27, 9, 17, 34, 42, 25, 42, 10, 55, 45, 15, 33, 27, 23, 45, 55].slice(0, columns.length);
+  const lastCol = String.fromCharCode(64 + columns.length);
   const sheet = rows
     .map(
       (r, i) =>
@@ -2363,7 +2486,7 @@ function xlsx(data) {
       `<styleSheet xmlns="${ns}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF23335D"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
     'xl/worksheets/sheet1.xml':
       head +
-      `<worksheet xmlns="${ns}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="16"/><cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sheet}</sheetData><autoFilter ref="A1:O${rows.length}"/></worksheet>`,
+      `<worksheet xmlns="${ns}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="16"/><cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sheet}</sheetData><autoFilter ref="A1:${lastCol}${rows.length}"/></worksheet>`,
   });
 }
 function reportBlob(data, format, kind) {
@@ -2436,10 +2559,17 @@ function historyFiltered() {
     );
   });
 }
+// Teacher name plus a colored status pill (confirmed, not saved, waiting for confirmation).
+function statusTitle(r) {
+  const b = make('b', r.professor + ' '),
+    tone = r.status === STATUS.confirmed ? 'ok' : r.status === STATUS.notSaved ? 'bad' : 'warn';
+  b.append(make('span', r.status, 'pill pill-' + tone));
+  return b;
+}
 function renderHistory() {
   const rows = historyFiltered();
   $('historycount').textContent =
-    `${rows.length} de ${history.length} operações · ${history.filter(r => r.status === STATUS.confirmed).length} confirmadas`;
+    `${rows.length} de ${plural(history.length, 'operação', 'operações')} · ${plural(history.filter(r => r.status === STATUS.confirmed).length, 'confirmada', 'confirmadas')}`;
   $('historyitems').replaceChildren();
   const pages = Math.max(1, Math.ceil(rows.length / 50));
   historyPage = Math.min(historyPage, pages - 1);
@@ -2449,7 +2579,7 @@ function renderHistory() {
   for (const r of rows.slice(historyPage * 50, (historyPage + 1) * 50)) {
     const e = make('div', undefined, 'item historyrow');
     e.append(
-      make('b', r.professor + ' · ' + r.status),
+      statusTitle(r),
       make('small', `${r.escola} · ${r.turma} · ${r.disciplina} · P${r.periodo} · ID ${r.id}`),
       make(
         'small',
@@ -2984,6 +3114,7 @@ function renderDashboard() {
     ['Escolas', new Set(ok.map(r => norm(r.escola))).size],
     ['Na lista', snapshot.length],
     ['Sem confirmação', uncertain.length],
+    ['Não salvas', rows.filter(r => r.status === STATUS.notSaved).length],
     ['Tempo manual estimado', Math.round((ok.length * suite.seconds) / 60) + ' min'],
   ];
   for (const [label, value] of metrics) {
@@ -3111,14 +3242,14 @@ $('resumebtn').onclick = async () => {
   const remaining = new Set(saved.remaining);
   selected = new Set(
     snapshot
-      .filter(r => remaining.has(r.key) && !history.some(h => h.status === STATUS.pending && sameDiary(h, r)))
+      .filter(r => !r.duplicate && remaining.has(r.key) && !history.some(h => h.status === STATUS.pending && sameDiary(h, r)))
       .map(r => r.key),
   );
   if (!selected.size) {
     // Nothing of the old queue is pending anymore: it was finished (or answered elsewhere).
     localStorage.removeItem(jobKey);
     renderResume();
-    snapshot.forEach(r => selected.add(r.key));
+    snapshot.forEach(r => r.duplicate || selected.add(r.key));
     render();
     log('A fila anterior já terminou: nenhuma das restantes continua pendente. A fila foi encerrada; a lista atual está selecionada.');
     return;
@@ -3596,7 +3727,8 @@ function monitorVisible() {
     const signature = JSON.stringify(newRows.map(r => r.key).sort());
     if (last === signature) return;
     monitorVisible.last = signature;
-    $('launchTitle').textContent = 'BobbyEduc · +' + newRows.length + ' novas';
+    monitorVisible.count = newRows.length;
+    update();
     log(`${plural(newRows.length, 'nova solicitação', 'novas solicitações')} na tabela aberta. Recarregue para selecionar.`);
     if (suite.sound) beep();
   } catch (e) {

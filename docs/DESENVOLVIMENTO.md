@@ -12,6 +12,8 @@
 
 Ícones: `src/app/01b-icons.js` é gerado com `npm i --no-save lucide-static && node scripts/icons.mjs` (mapa de nomes no próprio script). Licença em `THIRD_PARTY_NOTICES.md`.
 
+Teste de caos: `tests/chaos_sim.py` simula o BobbyEduc (dois modais, data liberada após a situação, tabela redesenhada, avisos SweetAlert) com falhas sorteadas por semente: Salvar perdido, salvo sem resposta, erro do sistema, lentidão, novos pedidos, pedidos repetidos, F5, Parar, Pausar e queda de internet. `tests/test_chaos.py PRIMEIRA QTD` roda os cenários, simula a recuperação do operador e confere os invariantes (nada salvo duas vezes, nada excluído salvo, valores corretos, tudo concluído, histórico coerente, nenhum formulário aberto). Uma falha informa a semente para reproduzir. As esperas do script só são aceleradas (`window.__beTimeScale`) no domínio fictício dos testes.
+
 Fluxo: edite `src/`, rode `python scripts/configure_repo.py`, depois `node --test tests/unit.test.cjs` e os `tests/test_*.py`.
 - `.github/workflows/`: um único workflow de testes, acionado por alterações técnicas em `main` ou manualmente, com publicação manual opcional. Não é necessário executar Actions para distribuir uma atualização já gerada e publicada.
 

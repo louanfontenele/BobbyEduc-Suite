@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.8.0 — 2026-11-30
+
+- Correção grave: depois de um Salvar sem resposta, clicar em Carregar sem recarregar a página podia reabrir o mesmo diário duas vezes, porque a tabela na tela ainda era a antiga. Agora a conferência só usa a lista depois de recarregar a página (F5), e só depois de 1 minuto da tentativa.
+- Correção: dois pedidos iguais do mesmo diário bloqueavam a lista inteira. Agora só o repetido fica bloqueado (marcado na lista) e o resto é reaberto normalmente; no carregamento seguinte ele é liberado.
+- Quando o sistema responde com uma mensagem de erro ao salvar, o script reconhece na hora: mostra a mensagem, fecha o aviso e o formulário, marca como não salva e libera para tentar de novo, sem esperar nem exigir F5.
+- Correção: a planilha Excel deixava a coluna Verificação automática fora do filtro.
+- Histórico com etiqueta colorida para cada situação; Painel mostra também as não salvas; mensagens de carregamento mostram quantas foram selecionadas.
+- Botão flutuante mantém o aviso de novas solicitações do monitoramento.
+
+Para quem mantém o código: novo simulador do BobbyEduc com falhas aleatórias (`tests/chaos_sim.py`) e teste de caos (`tests/test_chaos.py`), com invariantes conferidos em cada cenário e sementes reproduzíveis; `tests/test_review.py` com as correções desta versão.
+
 ## 3.7.0 — 2026-11-30
 
 - Novas solicitações que aparecerem durante a reabertura (outros professores pedindo) entram sozinhas no fim do lote, se passarem pelos filtros do lote. Vale também para a automação contínua.

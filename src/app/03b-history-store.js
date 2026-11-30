@@ -131,25 +131,64 @@ historyChannel?.addEventListener('message', async () => {
 // Settles attempts left "pending" by a dropped connection, a reload or a closed tab, using the list just
 // loaded: still listed = the save never reached the system (safe to try again); gone from the list =
 // the request was answered, the same signal a normal batch uses to confirm.
+// Only a list from a newer page load is trusted: in the same page the system does not refresh the table
+// without an answer, so a stale row could look "not saved". Recent attempts also wait, so a slow request
+// still in flight is not mistaken for a lost one.
+const pageSession = crypto.randomUUID?.() || String(Math.random()).slice(2);
+const settleAfterMs = 60000;
 async function reconcileUncertain() {
   const pend = history.filter(h => h.status === STATUS.pending && (!year || !h.year || h.year === year));
   if (!pend.length) return null;
-  const now = new Date().toISOString();
+  const nowMs = Date.now(),
+    now = new Date(nowMs).toISOString();
   let retry = 0,
-    done = 0;
+    done = 0,
+    samePage = 0,
+    recent = 0;
   for (const h of pend) {
-    if (snapshot.some(r => sameDiary(h, r))) {
+    if (h.sessao === pageSession) {
+      samePage++;
+      continue;
+    }
+    if (nowMs - Date.parse(h.timestamp) < settleAfterMs * timeScale) {
+      recent++;
+      continue;
+    }
+    const listed = snapshot.filter(r => sameDiary(h, r));
+    // The same diary may be listed again because a teacher sent a new request. Read the request id of each
+    // listed row (open and close its form, nothing is saved) and compare it with the id of the attempt.
+    let sameRequest = listed.length > 0 && !h.id;
+    if (listed.length && h.id) {
+      try {
+        for (const r of listed) {
+          const f = await openRow(r);
+          const id = f.suffix;
+          if (!(await closeForm())) throw Error('formulário não fechou');
+          if (id === h.id) sameRequest = true;
+        }
+      } catch {
+        await closeForm();
+        continue; // could not check now: stays pending, nothing is assumed
+      }
+    }
+    if (sameRequest) {
       h.status = STATUS.notSaved;
-      h.verificacao = 'Continuou na lista ao carregar de novo: não foi salva e pode ser reaberta.';
+      h.verificacao = 'Continuou na lista ao carregar a página de novo: não foi salva e pode ser reaberta.';
       retry++;
+    } else if (listed.length) {
+      h.status = STATUS.confirmed;
+      h.confirmadoEm = now;
+      h.verificacao =
+        'Confirmada ao carregar a página de novo: o pedido original saiu da lista; o diário tem um novo pedido, que é outra solicitação.';
+      done++;
     } else {
       h.status = STATUS.confirmed;
       h.confirmadoEm = now;
-      h.verificacao = 'Confirmada ao carregar de novo: saiu da lista de pendentes depois da tentativa.';
+      h.verificacao = 'Confirmada ao carregar a página de novo: saiu da lista de pendentes depois da tentativa.';
       done++;
     }
     h.verificadoEm = now;
   }
-  await storeHistory();
-  return { retry, done };
+  if (retry || done) await storeHistory();
+  return { retry, done, samePage, recent };
 }

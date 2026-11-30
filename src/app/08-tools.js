@@ -64,6 +64,7 @@ function renderDashboard() {
     ['Escolas', new Set(ok.map(r => norm(r.escola))).size],
     ['Na lista', snapshot.length],
     ['Sem confirmação', uncertain.length],
+    ['Não salvas', rows.filter(r => r.status === STATUS.notSaved).length],
     ['Tempo manual estimado', Math.round((ok.length * suite.seconds) / 60) + ' min'],
   ];
   for (const [label, value] of metrics) {
@@ -191,14 +192,14 @@ $('resumebtn').onclick = async () => {
   const remaining = new Set(saved.remaining);
   selected = new Set(
     snapshot
-      .filter(r => remaining.has(r.key) && !history.some(h => h.status === STATUS.pending && sameDiary(h, r)))
+      .filter(r => !r.duplicate && remaining.has(r.key) && !history.some(h => h.status === STATUS.pending && sameDiary(h, r)))
       .map(r => r.key),
   );
   if (!selected.size) {
     // Nothing of the old queue is pending anymore: it was finished (or answered elsewhere).
     localStorage.removeItem(jobKey);
     renderResume();
-    snapshot.forEach(r => selected.add(r.key));
+    snapshot.forEach(r => r.duplicate || selected.add(r.key));
     render();
     log('A fila anterior já terminou: nenhuma das restantes continua pendente. A fila foi encerrada; a lista atual está selecionada.');
     return;
@@ -676,7 +677,8 @@ function monitorVisible() {
     const signature = JSON.stringify(newRows.map(r => r.key).sort());
     if (last === signature) return;
     monitorVisible.last = signature;
-    $('launchTitle').textContent = 'BobbyEduc · +' + newRows.length + ' novas';
+    monitorVisible.count = newRows.length;
+    update();
     log(`${plural(newRows.length, 'nova solicitação', 'novas solicitações')} na tabela aberta. Recarregue para selecionar.`);
     if (suite.sound) beep();
   } catch (e) {

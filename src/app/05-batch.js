@@ -123,9 +123,10 @@ async function closeForm() {
 async function processOne(r, date, template, automatic = false) {
   if (stopping) return false;
   // Checked before opening the form. Normally empty: loading the list settles these attempts.
+  if (r.duplicate) throw Error('Pedido repetido do mesmo diário: só o primeiro pode ser processado neste carregamento.');
   if (history.some(h => h.status === STATUS.pending && sameDiary(h, r)))
     throw Error(
-      'Há uma tentativa sem confirmação para este diário. Clique em Carregar solicitações: o script confere sozinho se ela foi salva.',
+      'Há uma tentativa sem confirmação para este diário. Recarregue a página (F5) e carregue a lista: o script confere sozinho se ela foi salva.',
     );
   const f = await openRow(r);
   let saveClicked = false;
@@ -137,7 +138,7 @@ async function processOne(r, date, template, automatic = false) {
       throw Error('Motivo vazio: revisão manual necessária. Nenhum salvamento desta solicitação.');
     if (history.some(h => h.id === r.id && h.year === year && h.status === STATUS.pending))
       throw Error(
-        'Há uma tentativa sem confirmação para este ID. Clique em Carregar solicitações: o script confere sozinho se ela foi salva.',
+        'Há uma tentativa sem confirmação para este ID. Recarregue a página (F5) e carregue a lista: o script confere sozinho se ela foi salva.',
       );
     const option = unique(
       [...f.situation.options].filter(o => norm(o.textContent) === 'reabrir diario' && !o.disabled),
@@ -170,7 +171,7 @@ async function processOne(r, date, template, automatic = false) {
       return false;
     }
     if (!navigator.onLine) throw Error('Sem conexão com a internet. Nada foi salvo nesta solicitação.');
-    const entry = record(r, STATUS.pending, date, response);
+    const entry = { ...record(r, STATUS.pending, date, response), sessao: pageSession };
     history.unshift(entry);
     try {
       await storeHistory();
@@ -178,9 +179,32 @@ async function processOne(r, date, template, automatic = false) {
       history.shift();
       throw Error('Não foi possível gravar histórico local. Nenhum clique em Salvar foi feito nesta solicitação.');
     }
+    const alertsBefore = new Set(all(alertSelector).filter(visible));
     latest.save.click();
     saveClicked = true;
-    const success = await waitFor(successAlert, 'mensagem Solicitação atendida com sucesso', 25000);
+    const outcome = await waitFor(
+      () => {
+        const ok = successAlert();
+        if (ok) return { ok };
+        const fail = otherAlert(alertsBefore);
+        return fail ? { fail } : null;
+      },
+      'mensagem Solicitação atendida com sucesso',
+      25000,
+    );
+    if (outcome.fail) {
+      // The system itself answered with an error: nothing was saved. Close its alert and the form, record it
+      // as not saved (free to try again) and stop, showing the system's message.
+      const msg = outcome.fail.text;
+      outcome.fail.ok?.click();
+      await waitFor(() => !otherAlert(alertsBefore), 'fechamento do aviso do sistema', 6000).catch(() => {});
+      entry.status = STATUS.notSaved;
+      entry.verificacao = 'O sistema respondeu com erro ao salvar: ' + msg;
+      await storeHistory();
+      saveClicked = false;
+      throw Error('O sistema respondeu ao salvar: "' + msg + '". Nada foi salvo nesta solicitação; ela pode ser reaberta de novo.');
+    }
+    const success = outcome.ok;
     success.ok.click();
     await waitFor(() => !visible(success.root) && !formFields(), 'fechamento da confirmação');
     // Confirmation: the request leaves the list. If the same diary is listed again (a new request arrived
@@ -227,7 +251,7 @@ async function processOne(r, date, template, automatic = false) {
 async function waitOnline(maxMs = 10 * 60000) {
   if (navigator.onLine) return;
   log('Sem internet: aguardando a conexão voltar para continuar o lote…');
-  const end = Date.now() + maxMs;
+  const end = Date.now() + maxMs * timeScale;
   while (!navigator.onLine && !stopping && Date.now() < end) await sleep(1000);
   if (!navigator.onLine && !stopping) throw Error('A conexão não voltou em 10 minutos.');
   if (!stopping) {
@@ -257,7 +281,7 @@ function batchIncluder(test) {
     }
     const out = [];
     for (const r of fresh) {
-      if (seen.has(r.key)) continue;
+      if (seen.has(r.key) || r.duplicate) continue;
       seen.add(r.key);
       const passes =
         filters.every((s, i) => openDims[i] || s.has(norm(r.cells[i]))) &&
@@ -396,12 +420,12 @@ async function runCore(test, automatic = false) {
     locked = true;
     const netHint =
       !navigator.onLine || /Tempo esgotado|conex/i.test(e.message)
-        ? ' Se a internet caiu: quando voltar, recarregue a página ou clique em Carregar solicitações. O script confere sozinho o que foi salvo e libera para nova tentativa o que não foi.'
+        ? ' Se a internet caiu: quando voltar, recarregue a página (F5) e carregue a lista. O script confere sozinho o que foi salvo e libera para nova tentativa o que não foi.'
         : '';
     log(
       `INTERROMPIDO: ${e.message}\n${plural(n, 'confirmado', 'confirmados')}.` +
         (e.saveClicked
-          ? ' A última solicitação teve o Salvar clicado sem confirmação; ela será conferida ao carregar a lista de novo.'
+          ? ' A última solicitação teve o Salvar clicado sem confirmação; ela será conferida depois de recarregar a página (F5).'
           : ' Nada foi salvo na solicitação em que parou.') +
         netHint +
         ' Não haverá nova tentativa automática.',
