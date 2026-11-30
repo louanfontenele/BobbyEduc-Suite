@@ -6,6 +6,12 @@ const norm = s =>
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
+// History statuses. "pending" is written right before clicking Save and settled on success or on the next list load.
+const STATUS = {
+  pending: 'Resultado pendente de confirmação',
+  confirmed: 'Reabertura confirmada',
+  notSaved: 'Não salva (continuou na lista)',
+};
 const brDate = s => s.split('-').reverse().join('/');
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const localDate = (days = 0) => {
@@ -59,6 +65,7 @@ const columns = [
   ['confirmadoEm', 'Confirmação (ISO)'],
   ['categoria', 'Categoria sugerida'],
   ['observacao', 'Observação interna'],
+  ['verificacao', 'Verificação automática'],
 ];
 const cell = (r, k) =>
   r[k] === null && k === 'motivo'
@@ -163,7 +170,7 @@ function mergeHistory(base, incoming) {
     if (!old) {
       map.set(k, r);
       added++;
-    } else if (old.status === 'Resultado pendente de confirmação' && r.status === 'Reabertura confirmada') {
+    } else if (old.status === STATUS.pending && r.status !== STATUS.pending) {
       map.set(k, r);
       upgraded++;
     }

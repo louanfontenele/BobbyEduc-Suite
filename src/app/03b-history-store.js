@@ -127,3 +127,29 @@ historyChannel?.addEventListener('message', async () => {
   render();
   if (!$('dashboard').hidden) renderDashboard();
 });
+
+// Settles attempts left "pending" by a dropped connection, a reload or a closed tab, using the list just
+// loaded: still listed = the save never reached the system (safe to try again); gone from the list =
+// the request was answered, the same signal a normal batch uses to confirm.
+async function reconcileUncertain() {
+  const pend = history.filter(h => h.status === STATUS.pending && (!year || !h.year || h.year === year));
+  if (!pend.length) return null;
+  const now = new Date().toISOString();
+  let retry = 0,
+    done = 0;
+  for (const h of pend) {
+    if (snapshot.some(r => sameDiary(h, r))) {
+      h.status = STATUS.notSaved;
+      h.verificacao = 'Continuou na lista ao carregar de novo: não foi salva e pode ser reaberta.';
+      retry++;
+    } else {
+      h.status = STATUS.confirmed;
+      h.confirmadoEm = now;
+      h.verificacao = 'Confirmada ao carregar de novo: saiu da lista de pendentes depois da tentativa.';
+      done++;
+    }
+    h.verificadoEm = now;
+  }
+  await storeHistory();
+  return { retry, done };
+}

@@ -16,7 +16,7 @@ function repeatCount(r) {
     const byYear = new Map(),
       any = new Map();
     for (const h of history) {
-      if (h.status !== 'Reabertura confirmada') continue;
+      if (h.status !== STATUS.confirmed) continue;
       const k = JSON.stringify([h.professor, h.escola, h.turma, h.disciplina, h.periodo].map(norm));
       any.set(k, (any.get(k) || 0) + 1);
       const ky = h.year + '|' + k;
@@ -54,8 +54,8 @@ function inPeriod(r, period) {
 }
 function renderDashboard() {
   const rows = history.filter(r => inPeriod(r, $('dashperiod').value)),
-    ok = rows.filter(r => r.status === 'Reabertura confirmada'),
-    uncertain = rows.filter(r => r.status === 'Resultado pendente de confirmação');
+    ok = rows.filter(r => r.status === STATUS.confirmed),
+    uncertain = rows.filter(r => r.status === STATUS.pending);
   const stats = $('dashstats');
   stats.replaceChildren();
   const metrics = [
@@ -169,7 +169,7 @@ function renderResume() {
   $('resumearea').hidden = !valid;
   if (valid)
     $('resumetext').textContent =
-      `Lote anterior: ${plural(job.remaining.length, 'solicitação restante', 'solicitações restantes')}. Confira antes de retomar. Tentativas incertas exigem revisão manual.`;
+      `Lote anterior interrompido: ${plural(job.remaining.length, 'solicitação restante', 'solicitações restantes')}. Conferir restantes carrega a lista, verifica o que já foi salvo e seleciona só o que falta.`;
 }
 $('resumedismiss').onclick = () => {
   if (running) return;
@@ -191,13 +191,18 @@ $('resumebtn').onclick = async () => {
   const remaining = new Set(saved.remaining);
   selected = new Set(
     snapshot
-      .filter(
-        r =>
-          remaining.has(r.key) &&
-          !history.some(h => h.status === 'Resultado pendente de confirmação' && sameDiary(h, r)),
-      )
+      .filter(r => remaining.has(r.key) && !history.some(h => h.status === STATUS.pending && sameDiary(h, r)))
       .map(r => r.key),
   );
+  if (!selected.size) {
+    // Nothing of the old queue is pending anymore: it was finished (or answered elsewhere).
+    localStorage.removeItem(jobKey);
+    renderResume();
+    snapshot.forEach(r => selected.add(r.key));
+    render();
+    log('A fila anterior já terminou: nenhuma das restantes continua pendente. A fila foi encerrada; a lista atual está selecionada.');
+    return;
+  }
   if (typeof saved.date === 'string' && saved.date >= localDate()) {
     $('date').value = saved.date;
     autoDate = false;
@@ -205,7 +210,7 @@ $('resumebtn').onclick = async () => {
   if (typeof saved.template === 'string') $('response').value = saved.template;
   render();
   log(
-    'Restantes selecionadas. Confira a data e confirme um novo lote. Registros ausentes e tentativas incertas não foram selecionados.',
+    `${plural(selected.size, 'restante selecionada', 'restantes selecionadas')}. Confira a data e clique em Reabrir. As que já saíram da lista não foram selecionadas.`,
   );
 };
 async function run(test) {

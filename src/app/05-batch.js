@@ -103,78 +103,115 @@ function record(r, status, date = '', response = '') {
     status,
   };
 }
-async function processOne(r, date, template, automatic = false) {
-  if (stopping) return false;
-  const f = await openRow(r);
-  if (automatic && !readAuto()) throw Error('Automação desativada antes do salvamento.');
-  if (
-    automatic &&
-    history.some(h => h.id === r.id && h.year === year && h.status === 'Reabertura confirmada')
-  )
-    throw Error('Este ID já foi confirmado anteriormente. Revise manualmente.');
-  if (suite.blankreason && !r.reason.trim())
-    throw Error('Motivo vazio: revisão manual necessária. Nenhum salvamento desta solicitação.');
-  if (history.some(h => h.id === r.id && h.year === year && h.status === 'Resultado pendente de confirmação'))
-    throw Error(
-      'Existe uma tentativa anterior sem confirmação para este ID. Confira manualmente antes de salvar.',
-    );
-  const option = unique(
-    [...f.situation.options].filter(o => norm(o.textContent) === 'reabrir diario' && !o.disabled),
-    'Reabrir diário',
-  );
-  if (!option) throw Error('Opção Reabrir diário não encontrada.');
-  setField(f.situation, option.value);
-  await waitFor(() => usable(f.date) && !f.date.readOnly, 'data habilitada', 5000);
-  const response = expandTemplate(template, date, r);
-  if (/\{(?:data|hoje|professor|escola|turma|disciplina|periodo|motivo|id|ano|dias)\}/.test(response))
-    throw Error('Variável de resposta não resolvida. Confira o modelo.');
-  setField(f.date, date);
-  setField(f.response, response);
-  await sleep(200);
-  const latest = formFields();
-  if (
-    !latest ||
-    latest.suffix !== f.suffix ||
-    latest.date.value !== date ||
-    latest.response.value !== response ||
-    latest.situation.value !== option.value ||
-    norm(latest.situation.selectedOptions[0]?.textContent) !== 'reabrir diario' ||
-    !latest.date.checkValidity()
-  )
-    throw Error('Campos não conferem antes de salvar.');
-  if (stopping || (automatic && !readAuto())) {
-    locked = true;
-    log('Parado antes de salvar. Feche o formulário manualmente.');
+// Closes the system form after a stop or error before Save, so the list is usable again.
+async function closeForm() {
+  const f = formFields();
+  if (!f) return true;
+  const close = button(f.root, 'Fechar');
+  if (!close) return false;
+  close.click();
+  try {
+    await waitFor(() => !formFields() && listTable(), 'fechamento do formulário', 6000);
+    return true;
+  } catch {
     return false;
   }
-  const entry = record(r, 'Resultado pendente de confirmação', date, response);
-  history.unshift(entry);
-  try {
-    await storeHistory();
-  } catch (e) {
-    history.shift();
+}
+async function processOne(r, date, template, automatic = false) {
+  if (stopping) return false;
+  // Checked before opening the form. Normally empty: loading the list settles these attempts.
+  if (history.some(h => h.status === STATUS.pending && sameDiary(h, r)))
     throw Error(
-      'Não foi possível gravar histórico local. Nenhum clique em Salvar foi feito nesta solicitação.',
+      'Há uma tentativa sem confirmação para este diário. Clique em Carregar solicitações: o script confere sozinho se ela foi salva.',
     );
+  const f = await openRow(r);
+  let saveClicked = false;
+  try {
+    if (automatic && !readAuto()) throw Error('Automação desativada antes do salvamento.');
+    if (automatic && history.some(h => h.id === r.id && h.year === year && h.status === STATUS.confirmed))
+      throw Error('Este ID já foi confirmado anteriormente. Revise manualmente.');
+    if (suite.blankreason && !r.reason.trim())
+      throw Error('Motivo vazio: revisão manual necessária. Nenhum salvamento desta solicitação.');
+    if (history.some(h => h.id === r.id && h.year === year && h.status === STATUS.pending))
+      throw Error(
+        'Há uma tentativa sem confirmação para este ID. Clique em Carregar solicitações: o script confere sozinho se ela foi salva.',
+      );
+    const option = unique(
+      [...f.situation.options].filter(o => norm(o.textContent) === 'reabrir diario' && !o.disabled),
+      'Reabrir diário',
+    );
+    if (!option) throw Error('Opção Reabrir diário não encontrada.');
+    setField(f.situation, option.value);
+    await waitFor(() => usable(f.date) && !f.date.readOnly, 'data habilitada', 5000);
+    const response = expandTemplate(template, date, r);
+    if (/\{(?:data|hoje|professor|escola|turma|disciplina|periodo|motivo|id|ano|dias)\}/.test(response))
+      throw Error('Variável de resposta não resolvida. Confira o modelo.');
+    setField(f.date, date);
+    setField(f.response, response);
+    await sleep(200);
+    const latest = formFields();
+    if (
+      !latest ||
+      latest.suffix !== f.suffix ||
+      latest.date.value !== date ||
+      latest.response.value !== response ||
+      latest.situation.value !== option.value ||
+      norm(latest.situation.selectedOptions[0]?.textContent) !== 'reabrir diario' ||
+      !latest.date.checkValidity()
+    )
+      throw Error('Campos não conferem antes de salvar.');
+    if (stopping || (automatic && !readAuto())) {
+      const closed = await closeForm();
+      if (!closed) locked = true;
+      log(closed ? 'Parado antes de salvar. Nada foi alterado nesta solicitação.' : 'Parado antes de salvar. Feche o formulário manualmente.');
+      return false;
+    }
+    if (!navigator.onLine) throw Error('Sem conexão com a internet. Nada foi salvo nesta solicitação.');
+    const entry = record(r, STATUS.pending, date, response);
+    history.unshift(entry);
+    try {
+      await storeHistory();
+    } catch (e) {
+      history.shift();
+      throw Error('Não foi possível gravar histórico local. Nenhum clique em Salvar foi feito nesta solicitação.');
+    }
+    latest.save.click();
+    saveClicked = true;
+    const success = await waitFor(successAlert, 'mensagem Solicitação atendida com sucesso', 25000);
+    success.ok.click();
+    await waitFor(() => !visible(success.root) && !formFields(), 'fechamento da confirmação');
+    await waitFor(
+      () => {
+        const t = listTable();
+        if (!t) return false;
+        checkYear(t);
+        return !scan(t).some(x => x.key === r.key);
+      },
+      'remoção da solicitação da lista',
+      20000,
+    );
+    entry.status = STATUS.confirmed;
+    entry.confirmadoEm = new Date().toISOString();
+    await storeHistory();
+    return true;
+  } catch (e) {
+    // Before Save nothing changed in the system: close the form so the next attempt starts clean.
+    if (!saveClicked) await closeForm();
+    e.saveClicked = saveClicked;
+    throw e;
   }
-  latest.save.click();
-  const success = await waitFor(successAlert, 'mensagem Solicitação atendida com sucesso', 25000);
-  success.ok.click();
-  await waitFor(() => !visible(success.root) && !formFields(), 'fechamento da confirmação');
-  await waitFor(
-    () => {
-      const t = listTable();
-      if (!t) return false;
-      checkYear(t);
-      return !scan(t).some(x => x.key === r.key);
-    },
-    'remoção da solicitação da lista',
-    20000,
-  );
-  entry.status = 'Reabertura confirmada';
-  entry.confirmadoEm = new Date().toISOString();
-  await storeHistory();
-  return true;
+}
+// Waits for the connection to come back between diaries (never in the middle of a save).
+async function waitOnline(maxMs = 10 * 60000) {
+  if (navigator.onLine) return;
+  log('Sem internet: aguardando a conexão voltar para continuar o lote…');
+  const end = Date.now() + maxMs;
+  while (!navigator.onLine && !stopping && Date.now() < end) await sleep(1000);
+  if (!navigator.onLine && !stopping) throw Error('A conexão não voltou em 10 minutos.');
+  if (!stopping) {
+    log('Conexão restabelecida. Continuando.');
+    await sleep(1500);
+  }
 }
 async function runCore(test, automatic = false) {
   if (running || locked || $('review').open) return;
@@ -246,6 +283,8 @@ async function runCore(test, automatic = false) {
     for (const r of rows) {
       while (paused && !stopping) await sleep(200);
       if (stopping) break;
+      await waitOnline();
+      if (stopping) break;
       log('Abrindo: ' + r.cells[0] + ' | ' + r.cells[3]);
       if (!(await processOne(r, date, template, automatic))) break;
       n++;
@@ -261,8 +300,17 @@ async function runCore(test, automatic = false) {
     log(`${n} de ${rows.length} confirmados. ${stopping ? 'Interrompido.' : 'Concluído.'}`);
   } catch (e) {
     locked = true;
+    const netHint =
+      !navigator.onLine || /Tempo esgotado|conex/i.test(e.message)
+        ? ' Se a internet caiu: quando voltar, recarregue a página ou clique em Carregar solicitações. O script confere sozinho o que foi salvo e libera para nova tentativa o que não foi.'
+        : '';
     log(
-      `INTERROMPIDO: ${e.message}\n${plural(n, 'confirmado', 'confirmados')}. Confira o sistema e o histórico antes de recarregar. Não haverá nova tentativa automática.`,
+      `INTERROMPIDO: ${e.message}\n${plural(n, 'confirmado', 'confirmados')}.` +
+        (e.saveClicked
+          ? ' A última solicitação teve o Salvar clicado sem confirmação; ela será conferida ao carregar a lista de novo.'
+          : ' Nada foi salvo na solicitação em que parou.') +
+        netHint +
+        ' Não haverá nova tentativa automática.',
     );
   } finally {
     running = false;

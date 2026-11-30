@@ -106,7 +106,7 @@ function historyFiltered() {
 function renderHistory() {
   const rows = historyFiltered();
   $('historycount').textContent =
-    `${rows.length} de ${history.length} operações · ${history.filter(r => r.status === 'Reabertura confirmada').length} confirmadas`;
+    `${rows.length} de ${history.length} operações · ${history.filter(r => r.status === STATUS.confirmed).length} confirmadas`;
   $('historyitems').replaceChildren();
   const pages = Math.max(1, Math.ceil(rows.length / 50));
   historyPage = Math.min(historyPage, pages - 1);
@@ -126,6 +126,7 @@ function renderHistory() {
       make('small', 'Resposta: ' + r.resposta),
       make('small', 'Categoria sugerida: ' + reasonCategory(r.motivo)),
     );
+    if (r.verificacao) e.append(make('small', 'Verificação: ' + r.verificacao, r.status === STATUS.notSaved ? 'warning' : ''));
     if (r.observacao) e.append(make('span', 'Observação interna: ' + r.observacao, 'reason'));
     const note = make('button', 'Editar observação');
     iconLabel(note, 'edit');

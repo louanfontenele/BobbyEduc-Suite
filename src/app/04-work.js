@@ -180,6 +180,17 @@ function render() {
   update();
 }
 async function openList() {
+  // A form left open by an interrupted batch is closed (closing never saves); a success alert is acknowledged.
+  const alert = successAlert();
+  if (alert) {
+    alert.ok.click();
+    await waitFor(() => !successAlert(), 'fechamento do aviso', 6000).catch(() => {});
+  }
+  const open = formFields();
+  const untouched = open && !open.response.value.trim() && open.situation.selectedIndex <= 0;
+  if (open && !untouched)
+    throw Error('Há um formulário do sistema aberto com dados preenchidos. Feche-o (botão Fechar) e carregue de novo.');
+  if (open && !(await closeForm())) throw Error('Feche o formulário do sistema (botão Fechar) e carregue de novo.');
   if (formFields() || successAlert()) throw Error('Feche o formulário ou aviso atual antes de carregar.');
   if (listTable()) return listTable();
   const link = unique(
@@ -278,12 +289,23 @@ $('scan').onclick = async () => {
     resetFilters();
     snapshot.forEach(r => selected.add(r.key));
     locked = false;
+    const settled = await reconcileUncertain();
     log(
       snapshot.length
         ? `${snapshot.length === 1 ? '1 solicitação carregada e selecionada' : snapshot.length + ' solicitações carregadas e selecionadas'}. Desmarque as que não desejar reabrir.`
         : 'Nenhuma solicitação pendente na lista carregada. Recarregue quando houver novas solicitações.',
       true,
     );
+    if (settled)
+      log(
+        'Tentativas interrompidas conferidas: ' +
+          plural(settled.done, 'já tinha sido salva', 'já tinham sido salvas') +
+          ' (saíram da lista), ' +
+          plural(settled.retry, 'não foi salva', 'não foram salvas') +
+          ' e ' +
+          (settled.retry === 1 ? 'está liberada' : 'estão liberadas') +
+          ' para reabrir de novo.',
+      );
   } catch (e) {
     loadedOnce = false;
     log('ERRO: ' + e.message, true);

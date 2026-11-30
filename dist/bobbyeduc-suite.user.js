@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BobbyEduc - Reabertura de diarios em lote
 // @namespace    local.bobbyeduc.chapadinha
-// @version      3.6.2
+// @version      3.6.3
 // @author       Louan Fontenele
 // @copyright    Louan Fontenele
 // @license      BobbyEduc Suite License 1.0; https://github.com/louanfontenele/BobbyEduc-Suite/blob/main/LICENSE
@@ -89,6 +89,12 @@ const norm = s =>
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
+// History statuses. "pending" is written right before clicking Save and settled on success or on the next list load.
+const STATUS = {
+  pending: 'Resultado pendente de confirmação',
+  confirmed: 'Reabertura confirmada',
+  notSaved: 'Não salva (continuou na lista)',
+};
 const brDate = s => s.split('-').reverse().join('/');
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const localDate = (days = 0) => {
@@ -142,6 +148,7 @@ const columns = [
   ['confirmadoEm', 'Confirmação (ISO)'],
   ['categoria', 'Categoria sugerida'],
   ['observacao', 'Observação interna'],
+  ['verificacao', 'Verificação automática'],
 ];
 const cell = (r, k) =>
   r[k] === null && k === 'motivo'
@@ -246,7 +253,7 @@ function mergeHistory(base, incoming) {
     if (!old) {
       map.set(k, r);
       added++;
-    } else if (old.status === 'Resultado pendente de confirmação' && r.status === 'Reabertura confirmada') {
+    } else if (old.status === STATUS.pending && r.status !== STATUS.pending) {
       map.set(k, r);
       upgraded++;
     }
@@ -882,7 +889,7 @@ shadow.innerHTML = `<style>
 </style>
 <button class="launcher" id="launcher" type="button" aria-label="Abrir automação BobbyEduc" aria-controls="panel" aria-expanded="false"><span class="launch-icon"></span><span class="launch-title" id="launchTitle">BobbyEduc · Automação</span><span class="launch-plus" aria-hidden="true">+</span></button>
 <div class="panel" id="panel" hidden>
-<header><div><strong>BobbyEduc Suite</strong><small>Gestão de reaberturas · v3.6.2</small></div><button id="theme" aria-label="Alternar tema" title="Alternar tema">◐</button><button id="toggle" type="button" aria-label="Minimizar automação" title="Minimizar painel (Alt+Shift+B)" aria-keyshortcuts="Alt+Shift+B">−</button></header>
+<header><div><strong>BobbyEduc Suite</strong><small>Gestão de reaberturas · v3.6.3</small></div><button id="theme" aria-label="Alternar tema" title="Alternar tema">◐</button><button id="toggle" type="button" aria-label="Minimizar automação" title="Minimizar painel (Alt+Shift+B)" aria-keyshortcuts="Alt+Shift+B">−</button></header>
 <main id="main">
   
 <div id="whatsnew" class="whatsnew" role="region" aria-labelledby="whatsnewtitle" hidden><div class="whatsnew-head"><strong id="whatsnewtitle"></strong><button id="whatsnewok" type="button">Entendi</button></div><ul id="whatsnewlist"></ul></div>
@@ -916,7 +923,7 @@ shadow.innerHTML = `<style>
 <details id="helpgecko"><summary>Waterfox / Firefox / Zen / Floorp</summary><div class="hint">Não há seletor de pasta nativo. Se optar pela extensão File System Access, instale também o aplicativo auxiliar do mesmo autor, com autorização da organização. O erro webext.fsa.app indica aplicativo ausente ou não registrado neste navegador. Reinicie o navegador. Se persistir, consulte o suporte do projeto. A extensão pede acesso amplo a sites; o modo download não precisa dela. A vinculação pode precisar ser refeita após reiniciar.</div><p><a href="https://addons.mozilla.org/pt-BR/firefox/addon/file-system-access/" target="_blank" rel="noopener noreferrer">Extensão oficial</a> · <a href="https://github.com/ichaoX/ext-file/releases" target="_blank" rel="noopener noreferrer">Aplicativo auxiliar</a> · <a href="https://github.com/ichaoX/ext-file/issues" target="_blank" rel="noopener noreferrer">Suporte</a></p></details>
 <details id="helpbrave"><summary>Brave</summary><div class="hint">Se a API não estiver disponível e for permitido pela organização, abra o endereço abaixo, habilite File System Access API (se a opção existir) e reinicie o Brave. Essa alteração habilita acesso a arquivos mediante autorização do usuário; não é necessária para downloads comuns. Se o navegador oferecer Permitir em todas as visitas ao recuperar o arquivo vinculado, escolha essa opção para evitar novas autorizações.</div><input id="braveflag" readonly value="brave://flags/#file-system-access-api" aria-label="Endereço da configuração Brave"></details>
 <details id="helpchromium"><summary>Chrome / Edge / Opera / Vivaldi</summary><div class="hint">Use versão desktop atualizada, página HTTPS e janela normal. Vincule a pasta. Se o navegador pedir autorização novamente ao voltar ao site, clique em Autorizar acesso ao arquivo e escolha Permitir em todas as visitas, se disponível. O backup continuará automaticamente enquanto a permissão estiver concedida. Nem todos os derivados Chromium oferecem acesso persistente; não desative proteções.</div></details>
-<details id="helpfallback"><summary>Safari / outros / alternativa universal</summary><div class="hint">Ative “Baixar cópia cumulativa ao final de cada lote”. Cada download contém todo o histórico; não substitui automaticamente o mesmo arquivo. Use Backup JSON para restaurar em outro perfil. O histórico local permanece separado por navegador.</div></details></details><div class="row my"><button id="backupsync">Atualizar arquivo</button><button id="backupdisconnect">Desvincular</button></div><label class="choice"><input type="checkbox" id="backupauto"> Baixar cópia cumulativa ao final de cada lote (alternativa à pasta vinculada)</label><div class="row my"><button id="backupdownload">Baixar cópia completa</button><button id="backupjson">Backup JSON</button><button id="backupimport">Restaurar JSON</button></div><input type="file" id="backupfile" accept=".json,application/json" hidden><div class="hint">A restauração mescla registros, sem apagar o histórico atual. Apenas JSON é restaurável. Use uma pasta protegida; os relatórios contêm dados profissionais.</div></details><input id="historysearch" type="search" placeholder="Pesquisar no histórico"><div class="row"><select id="histstatus"><option value="">Todas situações</option><option>Reabertura confirmada</option><option>Resultado pendente de confirmação</option></select><select id="histcategory"><option value="">Todos os motivos</option><option>Notas</option><option>Frequência</option><option>Conceitos</option><option>Pendências</option><option>Outros</option><option>Não informado</option></select><select id="histperiod"><option value="all">Todo período</option><option value="month">Este mês</option><option value="week">Últimos 7 dias</option></select></div><div class="row be-pagination"><button id="histprev">Anterior</button><span id="histpage"></span><button id="histnext">Próxima</button><button id="histprint">Imprimir / PDF</button></div><div class="row my"><select id="historyformat"><option value="xlsx">Excel (.xlsx)</option><option value="csv">CSV</option><option value="txt">TXT</option><option value="md">Markdown</option><option value="json">JSON</option><option value="html">HTML</option></select><button id="historyexport">Exportar histórico</button></div><div class="hint" id="historycount"></div><div class="hint" id="storageinfo" role="status"></div><div class="items" id="historyitems"></div><button id="historyclear" class="danger">Limpar histórico local</button></div></div>
+<details id="helpfallback"><summary>Safari / outros / alternativa universal</summary><div class="hint">Ative “Baixar cópia cumulativa ao final de cada lote”. Cada download contém todo o histórico; não substitui automaticamente o mesmo arquivo. Use Backup JSON para restaurar em outro perfil. O histórico local permanece separado por navegador.</div></details></details><div class="row my"><button id="backupsync">Atualizar arquivo</button><button id="backupdisconnect">Desvincular</button></div><label class="choice"><input type="checkbox" id="backupauto"> Baixar cópia cumulativa ao final de cada lote (alternativa à pasta vinculada)</label><div class="row my"><button id="backupdownload">Baixar cópia completa</button><button id="backupjson">Backup JSON</button><button id="backupimport">Restaurar JSON</button></div><input type="file" id="backupfile" accept=".json,application/json" hidden><div class="hint">A restauração mescla registros, sem apagar o histórico atual. Apenas JSON é restaurável. Use uma pasta protegida; os relatórios contêm dados profissionais.</div></details><input id="historysearch" type="search" placeholder="Pesquisar no histórico"><div class="row"><select id="histstatus"><option value="">Todas situações</option><option>Reabertura confirmada</option><option>Resultado pendente de confirmação</option><option>Não salva (continuou na lista)</option></select><select id="histcategory"><option value="">Todos os motivos</option><option>Notas</option><option>Frequência</option><option>Conceitos</option><option>Pendências</option><option>Outros</option><option>Não informado</option></select><select id="histperiod"><option value="all">Todo período</option><option value="month">Este mês</option><option value="week">Últimos 7 dias</option></select></div><div class="row be-pagination"><button id="histprev">Anterior</button><span id="histpage"></span><button id="histnext">Próxima</button><button id="histprint">Imprimir / PDF</button></div><div class="row my"><select id="historyformat"><option value="xlsx">Excel (.xlsx)</option><option value="csv">CSV</option><option value="txt">TXT</option><option value="md">Markdown</option><option value="json">JSON</option><option value="html">HTML</option></select><button id="historyexport">Exportar histórico</button></div><div class="hint" id="historycount"></div><div class="hint" id="storageinfo" role="status"></div><div class="items" id="historyitems"></div><button id="historyclear" class="danger">Limpar histórico local</button></div></div>
   
 <div id="dashboard" role="tabpanel" aria-labelledby="tabdashboard" hidden>
 <div class="section"><h3>Visão geral · histórico deste navegador</h3><select id="dashperiod"><option value="month">Este mês</option><option value="week">Últimos 7 dias</option><option value="all">Todo o histórico</option></select><div class="stats" id="dashstats"></div>
@@ -942,7 +949,7 @@ shadow.innerHTML = `<style>
 <div id="ruleitems"></div><button id="rulesuggest">Consultar sugestões para seleção</button>
 <div id="ruleoutput" class="hint"></div></details>
   
-<details class="section"><summary>Configurações, diagnóstico e créditos</summary><div class="row"><button id="configexport">Exportar ajustes</button><button id="configimport">Importar ajustes</button></div><input id="configfile" type="file" accept=".json" hidden><div class="row"><button id="diagnose">Verificar página</button><button id="capture">Capturar estrutura (anonimizada)</button></div><div class="hint">A captura baixa um HTML só com a estrutura da página (tags, ids, classes e rótulos de botões). Nomes, turmas, motivos e valores digitados são trocados por caracteres genéricos. Capture com a lista aberta, com um formulário aberto e com o aviso de sucesso. Confira o arquivo antes de enviar.</div><pre id="diagout" class="log"></pre><div class="hint">BobbyEduc Suite 3.6.2 · Autor: Louan Fontenele · Licença de uso própria · Projeto independente.</div></details></div>
+<details class="section"><summary>Configurações, diagnóstico e créditos</summary><div class="row"><button id="configexport">Exportar ajustes</button><button id="configimport">Importar ajustes</button></div><input id="configfile" type="file" accept=".json" hidden><div class="row"><button id="diagnose">Verificar página</button><button id="capture">Capturar estrutura (anonimizada)</button></div><div class="hint">A captura baixa um HTML só com a estrutura da página (tags, ids, classes e rótulos de botões). Nomes, turmas, motivos e valores digitados são trocados por caracteres genéricos. Capture com a lista aberta, com um formulário aberto e com o aviso de sucesso. Confira o arquivo antes de enviar.</div><pre id="diagout" class="log"></pre><div class="hint">BobbyEduc Suite 3.6.3 · Autor: Louan Fontenele · Licença de uso própria · Projeto independente.</div></details></div>
   
 <div id="processcontrols" hidden><div class="bar" id="progressbar" role="progressbar" aria-label="Progresso do lote" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
 <div id="progress"></div></div><div class="row"><button id="pause" hidden disabled>Pausar</button><button id="stop" class="stop" hidden disabled>Parar após a atual</button></div></div>
@@ -1078,8 +1085,8 @@ for (const [id, label] of Object.entries({
 // Keep the quick action above optional filters; the deadline is repeated here for review.
 $('work').querySelector('.stats').after($('workactions'));
 // Estado, preferências, ajustes e armazenamento local.
-const VERSION = "3.6.2";
-const RELEASE_NOTES = ["Correção: o botão flutuante BobbyEduc Suite ficava transparente ao passar o mouse.", "O botão e o painel ficam protegidos contra estilos genéricos da página (opacidade, filtros, fundo) aplicados a qualquer div."];
+const VERSION = "3.6.3";
+const RELEASE_NOTES = ["Correção: depois de uma queda de internet durante o Salvar, o diário ficava travado para sempre (\"tentativa anterior sem confirmação\") e bloqueava o lote inteiro, mesmo descartando a fila.", "Ao carregar a lista, tentativas interrompidas são conferidas sozinhas: se a solicitação saiu da lista, fica registrada como salva; se continua na lista, é liberada para reabrir de novo.", "Correção: o formulário do sistema ficava aberto quando o lote parava antes de salvar, e Carregar solicitações mostrava 0. Agora o formulário é fechado sozinho (sem salvar nada); um formulário com dados digitados nunca é fechado.", "Sem internet entre um diário e outro, o lote espera a conexão voltar (até 10 minutos) em vez de falhar.", "Conferir restantes seleciona só o que ainda falta e encerra a fila quando já não sobra nada.", "Mensagens de interrupção explicam o que foi salvo e o que fazer quando a internet cai."];
 const storageKey = 'bobbyeduc.reabertura.v2.history',
   prefsKey = 'bobbyeduc.reabertura.v2.prefs';
 function readStore(key, fallback) {
@@ -1331,6 +1338,32 @@ historyChannel?.addEventListener('message', async () => {
   render();
   if (!$('dashboard').hidden) renderDashboard();
 });
+
+// Settles attempts left "pending" by a dropped connection, a reload or a closed tab, using the list just
+// loaded: still listed = the save never reached the system (safe to try again); gone from the list =
+// the request was answered, the same signal a normal batch uses to confirm.
+async function reconcileUncertain() {
+  const pend = history.filter(h => h.status === STATUS.pending && (!year || !h.year || h.year === year));
+  if (!pend.length) return null;
+  const now = new Date().toISOString();
+  let retry = 0,
+    done = 0;
+  for (const h of pend) {
+    if (snapshot.some(r => sameDiary(h, r))) {
+      h.status = STATUS.notSaved;
+      h.verificacao = 'Continuou na lista ao carregar de novo: não foi salva e pode ser reaberta.';
+      retry++;
+    } else {
+      h.status = STATUS.confirmed;
+      h.confirmadoEm = now;
+      h.verificacao = 'Confirmada ao carregar de novo: saiu da lista de pendentes depois da tentativa.';
+      done++;
+    }
+    h.verificadoEm = now;
+  }
+  await storeHistory();
+  return { retry, done };
+}
 // Aba Solicitações: filtros, lista, leitura de motivos, viewport e controles do painel.
 function update() {
   $('launchTitle').textContent = running
@@ -1513,6 +1546,17 @@ function render() {
   update();
 }
 async function openList() {
+  // A form left open by an interrupted batch is closed (closing never saves); a success alert is acknowledged.
+  const alert = successAlert();
+  if (alert) {
+    alert.ok.click();
+    await waitFor(() => !successAlert(), 'fechamento do aviso', 6000).catch(() => {});
+  }
+  const open = formFields();
+  const untouched = open && !open.response.value.trim() && open.situation.selectedIndex <= 0;
+  if (open && !untouched)
+    throw Error('Há um formulário do sistema aberto com dados preenchidos. Feche-o (botão Fechar) e carregue de novo.');
+  if (open && !(await closeForm())) throw Error('Feche o formulário do sistema (botão Fechar) e carregue de novo.');
   if (formFields() || successAlert()) throw Error('Feche o formulário ou aviso atual antes de carregar.');
   if (listTable()) return listTable();
   const link = unique(
@@ -1611,12 +1655,23 @@ $('scan').onclick = async () => {
     resetFilters();
     snapshot.forEach(r => selected.add(r.key));
     locked = false;
+    const settled = await reconcileUncertain();
     log(
       snapshot.length
         ? `${snapshot.length === 1 ? '1 solicitação carregada e selecionada' : snapshot.length + ' solicitações carregadas e selecionadas'}. Desmarque as que não desejar reabrir.`
         : 'Nenhuma solicitação pendente na lista carregada. Recarregue quando houver novas solicitações.',
       true,
     );
+    if (settled)
+      log(
+        'Tentativas interrompidas conferidas: ' +
+          plural(settled.done, 'já tinha sido salva', 'já tinham sido salvas') +
+          ' (saíram da lista), ' +
+          plural(settled.retry, 'não foi salva', 'não foram salvas') +
+          ' e ' +
+          (settled.retry === 1 ? 'está liberada' : 'estão liberadas') +
+          ' para reabrir de novo.',
+      );
   } catch (e) {
     loadedOnce = false;
     log('ERRO: ' + e.message, true);
@@ -1944,78 +1999,115 @@ function record(r, status, date = '', response = '') {
     status,
   };
 }
-async function processOne(r, date, template, automatic = false) {
-  if (stopping) return false;
-  const f = await openRow(r);
-  if (automatic && !readAuto()) throw Error('Automação desativada antes do salvamento.');
-  if (
-    automatic &&
-    history.some(h => h.id === r.id && h.year === year && h.status === 'Reabertura confirmada')
-  )
-    throw Error('Este ID já foi confirmado anteriormente. Revise manualmente.');
-  if (suite.blankreason && !r.reason.trim())
-    throw Error('Motivo vazio: revisão manual necessária. Nenhum salvamento desta solicitação.');
-  if (history.some(h => h.id === r.id && h.year === year && h.status === 'Resultado pendente de confirmação'))
-    throw Error(
-      'Existe uma tentativa anterior sem confirmação para este ID. Confira manualmente antes de salvar.',
-    );
-  const option = unique(
-    [...f.situation.options].filter(o => norm(o.textContent) === 'reabrir diario' && !o.disabled),
-    'Reabrir diário',
-  );
-  if (!option) throw Error('Opção Reabrir diário não encontrada.');
-  setField(f.situation, option.value);
-  await waitFor(() => usable(f.date) && !f.date.readOnly, 'data habilitada', 5000);
-  const response = expandTemplate(template, date, r);
-  if (/\{(?:data|hoje|professor|escola|turma|disciplina|periodo|motivo|id|ano|dias)\}/.test(response))
-    throw Error('Variável de resposta não resolvida. Confira o modelo.');
-  setField(f.date, date);
-  setField(f.response, response);
-  await sleep(200);
-  const latest = formFields();
-  if (
-    !latest ||
-    latest.suffix !== f.suffix ||
-    latest.date.value !== date ||
-    latest.response.value !== response ||
-    latest.situation.value !== option.value ||
-    norm(latest.situation.selectedOptions[0]?.textContent) !== 'reabrir diario' ||
-    !latest.date.checkValidity()
-  )
-    throw Error('Campos não conferem antes de salvar.');
-  if (stopping || (automatic && !readAuto())) {
-    locked = true;
-    log('Parado antes de salvar. Feche o formulário manualmente.');
+// Closes the system form after a stop or error before Save, so the list is usable again.
+async function closeForm() {
+  const f = formFields();
+  if (!f) return true;
+  const close = button(f.root, 'Fechar');
+  if (!close) return false;
+  close.click();
+  try {
+    await waitFor(() => !formFields() && listTable(), 'fechamento do formulário', 6000);
+    return true;
+  } catch {
     return false;
   }
-  const entry = record(r, 'Resultado pendente de confirmação', date, response);
-  history.unshift(entry);
-  try {
-    await storeHistory();
-  } catch (e) {
-    history.shift();
+}
+async function processOne(r, date, template, automatic = false) {
+  if (stopping) return false;
+  // Checked before opening the form. Normally empty: loading the list settles these attempts.
+  if (history.some(h => h.status === STATUS.pending && sameDiary(h, r)))
     throw Error(
-      'Não foi possível gravar histórico local. Nenhum clique em Salvar foi feito nesta solicitação.',
+      'Há uma tentativa sem confirmação para este diário. Clique em Carregar solicitações: o script confere sozinho se ela foi salva.',
     );
+  const f = await openRow(r);
+  let saveClicked = false;
+  try {
+    if (automatic && !readAuto()) throw Error('Automação desativada antes do salvamento.');
+    if (automatic && history.some(h => h.id === r.id && h.year === year && h.status === STATUS.confirmed))
+      throw Error('Este ID já foi confirmado anteriormente. Revise manualmente.');
+    if (suite.blankreason && !r.reason.trim())
+      throw Error('Motivo vazio: revisão manual necessária. Nenhum salvamento desta solicitação.');
+    if (history.some(h => h.id === r.id && h.year === year && h.status === STATUS.pending))
+      throw Error(
+        'Há uma tentativa sem confirmação para este ID. Clique em Carregar solicitações: o script confere sozinho se ela foi salva.',
+      );
+    const option = unique(
+      [...f.situation.options].filter(o => norm(o.textContent) === 'reabrir diario' && !o.disabled),
+      'Reabrir diário',
+    );
+    if (!option) throw Error('Opção Reabrir diário não encontrada.');
+    setField(f.situation, option.value);
+    await waitFor(() => usable(f.date) && !f.date.readOnly, 'data habilitada', 5000);
+    const response = expandTemplate(template, date, r);
+    if (/\{(?:data|hoje|professor|escola|turma|disciplina|periodo|motivo|id|ano|dias)\}/.test(response))
+      throw Error('Variável de resposta não resolvida. Confira o modelo.');
+    setField(f.date, date);
+    setField(f.response, response);
+    await sleep(200);
+    const latest = formFields();
+    if (
+      !latest ||
+      latest.suffix !== f.suffix ||
+      latest.date.value !== date ||
+      latest.response.value !== response ||
+      latest.situation.value !== option.value ||
+      norm(latest.situation.selectedOptions[0]?.textContent) !== 'reabrir diario' ||
+      !latest.date.checkValidity()
+    )
+      throw Error('Campos não conferem antes de salvar.');
+    if (stopping || (automatic && !readAuto())) {
+      const closed = await closeForm();
+      if (!closed) locked = true;
+      log(closed ? 'Parado antes de salvar. Nada foi alterado nesta solicitação.' : 'Parado antes de salvar. Feche o formulário manualmente.');
+      return false;
+    }
+    if (!navigator.onLine) throw Error('Sem conexão com a internet. Nada foi salvo nesta solicitação.');
+    const entry = record(r, STATUS.pending, date, response);
+    history.unshift(entry);
+    try {
+      await storeHistory();
+    } catch (e) {
+      history.shift();
+      throw Error('Não foi possível gravar histórico local. Nenhum clique em Salvar foi feito nesta solicitação.');
+    }
+    latest.save.click();
+    saveClicked = true;
+    const success = await waitFor(successAlert, 'mensagem Solicitação atendida com sucesso', 25000);
+    success.ok.click();
+    await waitFor(() => !visible(success.root) && !formFields(), 'fechamento da confirmação');
+    await waitFor(
+      () => {
+        const t = listTable();
+        if (!t) return false;
+        checkYear(t);
+        return !scan(t).some(x => x.key === r.key);
+      },
+      'remoção da solicitação da lista',
+      20000,
+    );
+    entry.status = STATUS.confirmed;
+    entry.confirmadoEm = new Date().toISOString();
+    await storeHistory();
+    return true;
+  } catch (e) {
+    // Before Save nothing changed in the system: close the form so the next attempt starts clean.
+    if (!saveClicked) await closeForm();
+    e.saveClicked = saveClicked;
+    throw e;
   }
-  latest.save.click();
-  const success = await waitFor(successAlert, 'mensagem Solicitação atendida com sucesso', 25000);
-  success.ok.click();
-  await waitFor(() => !visible(success.root) && !formFields(), 'fechamento da confirmação');
-  await waitFor(
-    () => {
-      const t = listTable();
-      if (!t) return false;
-      checkYear(t);
-      return !scan(t).some(x => x.key === r.key);
-    },
-    'remoção da solicitação da lista',
-    20000,
-  );
-  entry.status = 'Reabertura confirmada';
-  entry.confirmadoEm = new Date().toISOString();
-  await storeHistory();
-  return true;
+}
+// Waits for the connection to come back between diaries (never in the middle of a save).
+async function waitOnline(maxMs = 10 * 60000) {
+  if (navigator.onLine) return;
+  log('Sem internet: aguardando a conexão voltar para continuar o lote…');
+  const end = Date.now() + maxMs;
+  while (!navigator.onLine && !stopping && Date.now() < end) await sleep(1000);
+  if (!navigator.onLine && !stopping) throw Error('A conexão não voltou em 10 minutos.');
+  if (!stopping) {
+    log('Conexão restabelecida. Continuando.');
+    await sleep(1500);
+  }
 }
 async function runCore(test, automatic = false) {
   if (running || locked || $('review').open) return;
@@ -2087,6 +2179,8 @@ async function runCore(test, automatic = false) {
     for (const r of rows) {
       while (paused && !stopping) await sleep(200);
       if (stopping) break;
+      await waitOnline();
+      if (stopping) break;
       log('Abrindo: ' + r.cells[0] + ' | ' + r.cells[3]);
       if (!(await processOne(r, date, template, automatic))) break;
       n++;
@@ -2102,8 +2196,17 @@ async function runCore(test, automatic = false) {
     log(`${n} de ${rows.length} confirmados. ${stopping ? 'Interrompido.' : 'Concluído.'}`);
   } catch (e) {
     locked = true;
+    const netHint =
+      !navigator.onLine || /Tempo esgotado|conex/i.test(e.message)
+        ? ' Se a internet caiu: quando voltar, recarregue a página ou clique em Carregar solicitações. O script confere sozinho o que foi salvo e libera para nova tentativa o que não foi.'
+        : '';
     log(
-      `INTERROMPIDO: ${e.message}\n${plural(n, 'confirmado', 'confirmados')}. Confira o sistema e o histórico antes de recarregar. Não haverá nova tentativa automática.`,
+      `INTERROMPIDO: ${e.message}\n${plural(n, 'confirmado', 'confirmados')}.` +
+        (e.saveClicked
+          ? ' A última solicitação teve o Salvar clicado sem confirmação; ela será conferida ao carregar a lista de novo.'
+          : ' Nada foi salvo na solicitação em que parou.') +
+        netHint +
+        ' Não haverá nova tentativa automática.',
     );
   } finally {
     running = false;
@@ -2238,7 +2341,7 @@ function historyFiltered() {
 function renderHistory() {
   const rows = historyFiltered();
   $('historycount').textContent =
-    `${rows.length} de ${history.length} operações · ${history.filter(r => r.status === 'Reabertura confirmada').length} confirmadas`;
+    `${rows.length} de ${history.length} operações · ${history.filter(r => r.status === STATUS.confirmed).length} confirmadas`;
   $('historyitems').replaceChildren();
   const pages = Math.max(1, Math.ceil(rows.length / 50));
   historyPage = Math.min(historyPage, pages - 1);
@@ -2258,6 +2361,7 @@ function renderHistory() {
       make('small', 'Resposta: ' + r.resposta),
       make('small', 'Categoria sugerida: ' + reasonCategory(r.motivo)),
     );
+    if (r.verificacao) e.append(make('small', 'Verificação: ' + r.verificacao, r.status === STATUS.notSaved ? 'warning' : ''));
     if (r.observacao) e.append(make('span', 'Observação interna: ' + r.observacao, 'reason'));
     const note = make('button', 'Editar observação');
     iconLabel(note, 'edit');
@@ -2734,7 +2838,7 @@ function repeatCount(r) {
     const byYear = new Map(),
       any = new Map();
     for (const h of history) {
-      if (h.status !== 'Reabertura confirmada') continue;
+      if (h.status !== STATUS.confirmed) continue;
       const k = JSON.stringify([h.professor, h.escola, h.turma, h.disciplina, h.periodo].map(norm));
       any.set(k, (any.get(k) || 0) + 1);
       const ky = h.year + '|' + k;
@@ -2772,8 +2876,8 @@ function inPeriod(r, period) {
 }
 function renderDashboard() {
   const rows = history.filter(r => inPeriod(r, $('dashperiod').value)),
-    ok = rows.filter(r => r.status === 'Reabertura confirmada'),
-    uncertain = rows.filter(r => r.status === 'Resultado pendente de confirmação');
+    ok = rows.filter(r => r.status === STATUS.confirmed),
+    uncertain = rows.filter(r => r.status === STATUS.pending);
   const stats = $('dashstats');
   stats.replaceChildren();
   const metrics = [
@@ -2887,7 +2991,7 @@ function renderResume() {
   $('resumearea').hidden = !valid;
   if (valid)
     $('resumetext').textContent =
-      `Lote anterior: ${plural(job.remaining.length, 'solicitação restante', 'solicitações restantes')}. Confira antes de retomar. Tentativas incertas exigem revisão manual.`;
+      `Lote anterior interrompido: ${plural(job.remaining.length, 'solicitação restante', 'solicitações restantes')}. Conferir restantes carrega a lista, verifica o que já foi salvo e seleciona só o que falta.`;
 }
 $('resumedismiss').onclick = () => {
   if (running) return;
@@ -2909,13 +3013,18 @@ $('resumebtn').onclick = async () => {
   const remaining = new Set(saved.remaining);
   selected = new Set(
     snapshot
-      .filter(
-        r =>
-          remaining.has(r.key) &&
-          !history.some(h => h.status === 'Resultado pendente de confirmação' && sameDiary(h, r)),
-      )
+      .filter(r => remaining.has(r.key) && !history.some(h => h.status === STATUS.pending && sameDiary(h, r)))
       .map(r => r.key),
   );
+  if (!selected.size) {
+    // Nothing of the old queue is pending anymore: it was finished (or answered elsewhere).
+    localStorage.removeItem(jobKey);
+    renderResume();
+    snapshot.forEach(r => selected.add(r.key));
+    render();
+    log('A fila anterior já terminou: nenhuma das restantes continua pendente. A fila foi encerrada; a lista atual está selecionada.');
+    return;
+  }
   if (typeof saved.date === 'string' && saved.date >= localDate()) {
     $('date').value = saved.date;
     autoDate = false;
@@ -2923,7 +3032,7 @@ $('resumebtn').onclick = async () => {
   if (typeof saved.template === 'string') $('response').value = saved.template;
   render();
   log(
-    'Restantes selecionadas. Confira a data e confirme um novo lote. Registros ausentes e tentativas incertas não foram selecionados.',
+    `${plural(selected.size, 'restante selecionada', 'restantes selecionadas')}. Confira a data e clique em Reabrir. As que já saíram da lista não foram selecionadas.`,
   );
 };
 async function run(test) {

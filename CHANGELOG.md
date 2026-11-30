@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.6.3 — 2026-11-30
+
+- Correção: depois de uma queda de internet durante o Salvar, o diário ficava travado para sempre ("tentativa anterior sem confirmação") e bloqueava o lote inteiro, mesmo descartando a fila.
+- Ao carregar a lista, tentativas interrompidas são conferidas sozinhas: se a solicitação saiu da lista, fica registrada como salva; se continua na lista, é liberada para reabrir de novo.
+- Correção: o formulário do sistema ficava aberto quando o lote parava antes de salvar, e Carregar solicitações mostrava 0. Agora o formulário é fechado sozinho (sem salvar nada); um formulário com dados digitados nunca é fechado.
+- Sem internet entre um diário e outro, o lote espera a conexão voltar (até 10 minutos) em vez de falhar.
+- Conferir restantes seleciona só o que ainda falta e encerra a fila quando já não sobra nada.
+- Mensagens de interrupção explicam o que foi salvo e o que fazer quando a internet cai.
+
 ## 3.6.2 — 2026-11-30
 
 - Correção: o botão flutuante BobbyEduc Suite ficava transparente ao passar o mouse.
