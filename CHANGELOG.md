@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.5.0 — 2026-11-30
+
+- Correção: em telas muito baixas (altura visível abaixo de 260 px, como celular em paisagem com zoom), o botão de confirmar o lote ficava fora da área visível do popup, porque uma regra posterior anulava o rodapé fixo.
+- Correção: a aba ativa perdia a cor de destaque ao passar o mouse.
+- Correção: na exportação da lista, motivos ainda não lidos eram classificados como "Não informado"; agora aparecem como "Não lido".
+- Correção: a variável {dias} exibia "NaN" na prévia quando a data estava vazia.
+- Busca do histórico aceita vários termos em qualquer ordem, igual à busca de solicitações.
+- Campo do Brave sem manipulador inline (compatível com páginas que bloqueiam scripts inline via CSP).
+- Folha de estilo reescrita em camada única: tokens claro/escuro com contraste AA, abas segmentadas, hover/foco consistentes, indicador de expansão único, cabeçalho integrado ao tema escuro, card de ação, aviso do popup e log com fonte monoespaçada. Estilos inline removidos da marcação.
+- Novo teste de regressão `tests/test_ui35.py`.
+
 ## 3.4.0 — 2026-11-28
 
 - Ícones SVG internos e acessíveis para navegação, ações principais, backup, confirmação e ajustes, sem bibliotecas externas.

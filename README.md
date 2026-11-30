@@ -2,7 +2,7 @@
 
 **Reabertura rápida de diários escolares, com gestão local de histórico.**
 
-![Versão](https://img.shields.io/badge/versão-3.4.0-4f46e5) ![Userscript](https://img.shields.io/badge/userscript-JavaScript-f7df1e) ![Armazenamento](https://img.shields.io/badge/dados-locais-16803c) [![Licença de uso](https://img.shields.io/badge/licen%C3%A7a-uso%20gratuito-blue)](LICENSE)
+![Versão](https://img.shields.io/badge/versão-3.5.0-4f46e5) ![Userscript](https://img.shields.io/badge/userscript-JavaScript-f7df1e) ![Armazenamento](https://img.shields.io/badge/dados-locais-16803c) [![Licença de uso](https://img.shields.io/badge/licen%C3%A7a-uso%20gratuito-blue)](LICENSE)
 
 [![Testes](https://github.com/louanfontenele/BobbyEduc-Suite/actions/workflows/configure-updates.yml/badge.svg?branch=main)](https://github.com/louanfontenele/BobbyEduc-Suite/actions/workflows/configure-updates.yml) [![Estrelas no GitHub](https://img.shields.io/github/stars/louanfontenele/BobbyEduc-Suite?style=flat&label=Estrelas)](https://github.com/louanfontenele/BobbyEduc-Suite/stargazers)
 
@@ -40,7 +40,7 @@ O modo fica desligado por padrão. O intervalo é salvo, mas a autorização per
 
 ## Recursos
 
-| Área | Disponível na 3.4.0 |
+| Área | Disponível na 3.5.0 |
 |---|---|
 | Reabertura | Carregamento ao abrir, seleção padrão, prazo automático, datas rápidas, confirmação compacta, modo direto opcional, automação contínua com recarga programada, teste real de um diário |
 | Filtros | Professor, escola, turma, disciplina e período, busca global inclusive por motivos lidos, agrupamento e perfis salvos |
@@ -53,6 +53,8 @@ O modo fica desligado por padrão. O intervalo é salvo, mas a autorização per
 | Ajustes | Tema claro/escuro/sistema, largura, densidade, importação/exportação, atalho Alt+Shift+B, diagnóstico |
 
 ## Interface responsiva
+
+A versão 3.5.0 unifica o visual em uma única folha de estilo com tokens próprios para os temas claro e escuro (contraste AA conferido), abas em controle segmentado, estados de hover e foco consistentes, um só indicador de expansão para todas as seções, cabeçalho escuro integrado ao tema e card de ação em destaque. Em telas muito baixas, o botão de confirmação do popup permanece fixo no rodapé.
 
 A versão 3.4.0 acrescenta ícones SVG internos (sem CDN), espaçamentos e alinhamentos revisados, campos acessíveis, indicadores adaptados a painéis estreitos, melhor organização das ações de histórico, foco e contraste, além de ajustes para toque e janelas de pouca altura. Os testes de viewport abrangem proporções variadas em Chromium; isso não certifica aparelhos físicos nem outros motores de navegador. A disponibilidade do gerenciador de userscripts e do backup continua dependente do navegador.
 
