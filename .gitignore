@@ -3,6 +3,7 @@ BobbyEduc-historico-*
 BobbyEduc-backup-*
 BobbyEduc-pendentes-*
 BobbyEduc-config.json
+BobbyEduc-estrutura-*
 *.xlsx
 *.csv
 *.zip

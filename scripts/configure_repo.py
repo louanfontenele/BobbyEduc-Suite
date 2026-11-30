@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
-"""Build reproducível: fonte única, metadados idênticos e URLs sem placeholders."""
+"""Build reproducível: monta o userscript a partir de src/, com metadados idênticos e URLs sem placeholders.
+
+A fonte editável fica em src/ (cabeçalho, CSS, marcação e módulos em src/app, concatenados em ordem
+alfabética dentro de uma única função). O resultado é sempre um arquivo único: BobbyEduc.user.js e
+dist/bobbyeduc-suite.user.js. Os gerenciadores de userscript (Violentmonkey, Tampermonkey, Greasemonkey)
+continuam recebendo um só arquivo.
+"""
 from pathlib import Path
 import argparse
+import json
 import re
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -9,11 +16,12 @@ MARKER = '// ==/UserScript=='
 IDENTITY = {'name': 'BobbyEduc - Reabertura de diarios em lote',
             'namespace': 'local.bobbyeduc.chapadinha'}
 VERSION = r'\d+\.\d+\.\d+'
+GUARD = "  if (location.pathname.replace(/\\/$/, '').toLowerCase() !== '/admin/diarios/solicitacoes') return;\n"
 URL_KEYS = ('homepage', 'homepageURL', 'source', 'supportURL', 'updateURL', 'downloadURL')
 
-def split(s):
+def split(s, header_only=False):
     start, sep, tail = s.partition(MARKER)
-    if not sep or not start.startswith('// ==UserScript==\n') or not tail.strip():
+    if not sep or not start.startswith('// ==UserScript==\n') or (not header_only and not tail.strip()) or (header_only and tail.strip()):
         raise ValueError('Cabeçalho ou código ausente.')
     if any(not line.startswith('// ') for line in start.splitlines()):
         raise ValueError('Linha inválida no cabeçalho.')
@@ -46,6 +54,33 @@ def fields(start):
             raise ValueError('Use distribuição HTTPS oficial do GitHub.')
     return result
 
+
+def release_notes(version):
+    """Itens do CHANGELOG da versão atual, exibidos no aviso de novidades do painel."""
+    text = (ROOT/'CHANGELOG.md').read_text(encoding='utf-8')
+    m = re.search(r'^## '+re.escape(version)+r'\b[^\n]*\n(.*?)(?=^## |\Z)', text, re.M | re.S)
+    items = re.findall(r'^- (.+)$', m[1], re.M) if m else []
+    return [re.sub(r'`([^`]*)`', r'\1', i).strip() for i in items][:12]
+
+def build_tail(version):
+    src = ROOT/'src'
+    css = (src/'ui/style.css').read_text(encoding='utf-8')
+    markup = (src/'ui/markup.html').read_text(encoding='utf-8').replace('{{VERSION}}', version)
+    for name, part in (('style.css', css), ('markup.html', markup)):
+        if '`' in part or '${' in part:
+            raise ValueError(f'{name} não pode conter crase nem ${{')
+    modules = sorted((src/'app').glob('*.js'))
+    if not modules:
+        raise ValueError('Nenhum módulo em src/app.')
+    body = ''.join(p.read_text(encoding='utf-8').rstrip('\n')+'\n' for p in modules)
+    if body.count('__MARKUP__') != 1 or body.count('__RELEASE_NOTES__') != 1:
+        raise ValueError('Marcadores __MARKUP__ e __RELEASE_NOTES__ devem aparecer uma vez.')
+    body = body.replace('__MARKUP__', '`<style>\n'+css+'</style>\n'+markup.rstrip('\n')+'`')
+    body = body.replace('__VERSION__', json.dumps(version))
+    body = body.replace('__RELEASE_NOTES__', json.dumps(release_notes(version), ensure_ascii=False))
+    lic = (ROOT/'LICENSE').read_text(encoding='utf-8')
+    return '\n\n/*\n'+lic+'*/\n\n'+"(() => {\n  'use strict';\n"+GUARD+body+'})();\n'
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('repository', nargs='?', help='OWNER/REPO real; omitido, mantém URLs existentes')
@@ -56,10 +91,10 @@ def main():
     if args.check and (args.repository or args.version):
         parser.error('--check não aceita repository nem --version')
     source = ROOT / 'BobbyEduc.user.js'
+    header = ROOT / 'src/header.user.js'
     readme = ROOT / 'README.md'
-    original = source.read_text(encoding='utf-8')
     original_readme = readme.read_text(encoding='utf-8')
-    start, tail = split(original)
+    start, _ = split(header.read_text(encoding='utf-8'), header_only=True)
     meta = fields(start)
     version = meta['version']
     doc = original_readme
@@ -68,8 +103,7 @@ def main():
             parser.error('A versão deve ser X.Y.Z e maior que a atual.')
         version = args.version
         start = re.sub(r'(^// @version\s+)\S+', lambda m:m[1]+version, start, flags=re.M)
-    # A versão no painel sempre segue o cabeçalho, mesmo se editado manualmente.
-    tail = re.sub(r'(Gestão de reaberturas · v|BobbyEduc Suite )'+VERSION, lambda m:m[1]+version, tail)
+    tail = build_tail(version)
     doc = re.sub(r'(badge/versão-|Disponível na )'+VERSION, lambda m:m[1]+version, doc)
     if args.repository:
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+', args.repository):
@@ -94,7 +128,7 @@ def main():
         if count != 1:
             raise ValueError('Marcador de instalação ausente ou repetido.')
     s = start + MARKER + tail
-    outputs = {source:s, readme:doc, ROOT/'dist/bobbyeduc-suite.user.js':s, ROOT/'dist/bobbyeduc-suite.meta.js':start+MARKER+'\n'}
+    outputs = {header:start+MARKER+'\n', source:s, readme:doc, ROOT/'dist/bobbyeduc-suite.user.js':s, ROOT/'dist/bobbyeduc-suite.meta.js':start+MARKER+'\n'}
     for p, content in outputs.items():
         if args.check:
             if not p.exists() or p.read_bytes() != content.encode('utf-8'):

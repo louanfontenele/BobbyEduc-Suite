@@ -39,7 +39,10 @@ with sync_playwright() as pw:
     p.wait_for_function("JSON.parse(sessionStorage.getItem('fixture.saved')||'[]').length===2",timeout=20000)
     p.wait_for_function("(k)=>JSON.parse(localStorage.getItem(k)||'{}').phase==='waiting'",arg=key,timeout=20000)
     assert len(loads)==2 and len(dialogs)==1
-    assert p.evaluate("JSON.parse(localStorage.getItem('bobbyeduc.reabertura.v2.history')).every(x=>x.status==='Reabertura confirmada')")
+    # History lives in IndexedDB on a real origin; localStorage no longer holds it.
+    idb=p.evaluate("""()=>new Promise((res,rej)=>{const q=indexedDB.open('bobbyeduc-suite-history',1);q.onsuccess=()=>{const g=q.result.transaction('kv').objectStore('kv').get('history');g.onsuccess=()=>{res(g.result);q.result.close()};g.onerror=()=>rej(g.error)};q.onerror=()=>rej(q.error)})""")
+    assert len(idb)==2 and all(x['status']=='Reabertura confirmada' for x in idb), idb
+    assert p.evaluate("localStorage.getItem('bobbyeduc.reabertura.v2.history')") is None
     assert not l('#review').evaluate('(e)=>e.open')
     with p.expect_event('load',timeout=20000):
         due()

@@ -2,7 +2,7 @@
 
 **Reabertura rápida de diários escolares, com gestão local de histórico.**
 
-![Versão](https://img.shields.io/badge/versão-3.5.0-4f46e5) ![Userscript](https://img.shields.io/badge/userscript-JavaScript-f7df1e) ![Armazenamento](https://img.shields.io/badge/dados-locais-16803c) [![Licença de uso](https://img.shields.io/badge/licen%C3%A7a-uso%20gratuito-blue)](LICENSE)
+![Versão](https://img.shields.io/badge/versão-3.6.0-4f46e5) ![Userscript](https://img.shields.io/badge/userscript-JavaScript-f7df1e) ![Armazenamento](https://img.shields.io/badge/dados-locais-16803c) [![Licença de uso](https://img.shields.io/badge/licen%C3%A7a-uso%20gratuito-blue)](LICENSE)
 
 [![Testes](https://github.com/louanfontenele/BobbyEduc-Suite/actions/workflows/configure-updates.yml/badge.svg?branch=main)](https://github.com/louanfontenele/BobbyEduc-Suite/actions/workflows/configure-updates.yml) [![Estrelas no GitHub](https://img.shields.io/github/stars/louanfontenele/BobbyEduc-Suite?style=flat&label=Estrelas)](https://github.com/louanfontenele/BobbyEduc-Suite/stargazers)
 
@@ -25,7 +25,7 @@ O projeto também é distribuído pelo Greasy Fork. Consulte o perfil do autor p
 ## Uso rápido
 
 1. Na página de solicitações de diários, abra o pequeno botão **BobbyEduc Suite**. A lista é carregada e selecionada automaticamente.
-2. Confira a data (hoje + 2 dias corridos) e clique em **Reabrir N diário(s)**. Ajuste filtros somente se necessário.
+2. Confira a data (hoje + 2 dias corridos) e clique em **Reabrir N diários**. Ajuste filtros somente se necessário.
 3. Confirme o resumo do lote. O script lê o motivo original, preenche a resposta, salva e verifica o sucesso de cada solicitação.
 
 Opcional: em **Ajustes → Uso diário → Ignorar confirmação de reabertura (modo direto)**, ative a opção e aceite o aviso uma única vez. Depois, o clique em Reabrir ou Testar 1 inicia a operação real sem o popup do lote. A opção é desativada por padrão, persiste no navegador e não é ativada por importação de ajustes. Filas anteriores ainda exigem revisão; as demais verificações de segurança continuam ativas.
@@ -34,13 +34,13 @@ A instalação não exige cadastro, chave de API, servidor, dependência de runt
 
 ## Automação contínua (opcional)
 
-Em **Ajustes → Uso diário → Automação contínua**, escolha um intervalo em segundos, minutos ou horas (mínimo de 60 segundos, sem teto configurado; sujeito à capacidade numérica do navegador) e clique em **Ativar automação contínua**. Confirme uma única vez o ano, prazo, resposta e escopo. A primeira verificação acontece depois do intervalo: a página é recarregada, as solicitações identificadas do ano autorizado são carregadas e reabertas sem popup, com o prazo padrão calculado novamente. O próximo intervalo começa ao terminar o ciclo. Não são feitas consultas repetidas ao servidor durante a contagem.
+Em **Ajustes → Automação contínua**, escolha um intervalo em segundos, minutos ou horas (mínimo de 60 segundos, sem teto configurado; sujeito à capacidade numérica do navegador) e clique em **Ativar automação contínua**. Confirme uma única vez o ano, prazo, resposta e escopo. A primeira verificação acontece depois do intervalo: a página é recarregada, as solicitações identificadas do ano autorizado são carregadas e reabertas sem popup, com o prazo padrão calculado novamente. O próximo intervalo começa ao terminar o ciclo. Não são feitas consultas repetidas ao servidor durante a contagem.
 
 O modo fica desligado por padrão. O intervalo é salvo, mas a autorização pertence à sessão da aba, permanece nos recarregamentos e não é importada de outro perfil. Todas as solicitações identificadas são elegíveis; filtros manuais não restringem o modo. Desative no painel para recuperar o fluxo manual. É necessária uma sessão autenticada e um navegador com Web Locks; abas fechadas, suspensas ou em economia de energia não executam pontualmente. Mudança de ano/ajustes, fila anterior, erro, tentativa incerta ou página incompatível interrompem a automação para revisão. Não contorna login, permissões ou regras do BobbyEduc. Use apenas quando expressamente autorizado pela organização.
 
 ## Recursos
 
-| Área | Disponível na 3.5.0 |
+| Área | Disponível na 3.6.0 |
 |---|---|
 | Reabertura | Carregamento ao abrir, seleção padrão, prazo automático, datas rápidas, confirmação compacta, modo direto opcional, automação contínua com recarga programada, teste real de um diário |
 | Filtros | Professor, escola, turma, disciplina e período, busca global inclusive por motivos lidos, agrupamento e perfis salvos |
@@ -51,6 +51,14 @@ O modo fica desligado por padrão. O intervalo é salvo, mas a autorização per
 | Relatórios | XLSX real, CSV, TXT, Markdown, JSON, HTML; impressão do histórico filtrado com opção de salvar PDF pelo navegador |
 | Backup | Arquivo vinculado cumulativo, recuperação de autorização, downloads adicionais em vários formatos ao fim do lote, restauração JSON |
 | Ajustes | Tema claro/escuro/sistema, largura, densidade, importação/exportação, atalho Alt+Shift+B, diagnóstico |
+
+## Novidades da 3.6.0
+
+- **Histórico sem limite apertado:** passa do localStorage (cerca de 5 MB) para o IndexedDB, com migração automática, indicador de uso e sincronização entre abas.
+- **Avisos da automação contínua:** notificação do navegador, som opcional e título da aba piscando quando a automação para; notificação quando um ciclo reabre diários.
+- **Posição do painel:** quatro cantos ou posição livre arrastando o cabeçalho (duplo clique volta ao canto).
+- **Ajustes em grupos**, registro de atividades com horário e botão Copiar, textos no plural correto, abas acessíveis por teclado e aviso de novidades após atualizar.
+- **Captura anonimizada** em Ajustes → Configurações, diagnóstico e créditos: baixa a estrutura da página com nomes e valores trocados por caracteres genéricos, para criar testes fiéis ao sistema real. Confira o arquivo antes de enviar.
 
 ## Interface responsiva
 
@@ -86,11 +94,12 @@ A versão da distribuição GitHub está indicada no cabeçalho do README e nos 
 
 ## Publicação e atualizações
 
-O arquivo `BobbyEduc.user.js` na raiz é a fonte única; **não edite os arquivos em `dist/` manualmente**.
+A fonte editável fica em `src/` (cabeçalho, CSS, marcação e módulos). O gerador monta tudo em um **arquivo único**, `BobbyEduc.user.js` na raiz e em `dist/`, que é o que os gerenciadores (Violentmonkey, Tampermonkey, Greasemonkey) e o Greasy Fork recebem. **Não edite `BobbyEduc.user.js` nem `dist/` manualmente.**
 
 | Arquivo | Função |
 |---|---|
-| `BobbyEduc.user.js` | Fonte editável e testada |
+| `src/` | Fonte editável (ver [guia de desenvolvimento](docs/DESENVOLVIMENTO.md)) |
+| `BobbyEduc.user.js` | Script gerado e testado, arquivo único |
 | `dist/bobbyeduc-suite.user.js` | Script completo para instalar |
 | `dist/bobbyeduc-suite.meta.js` | Cabeçalho pequeno para verificar a versão |
 
@@ -103,7 +112,7 @@ O arquivo `BobbyEduc.user.js` na raiz é a fonte única; **não edite os arquivo
 
 ### Próximas versões
 
-Edite somente a fonte `BobbyEduc.user.js` e atualize o changelog. O gerador pode incrementar `@version` e sincronizar automaticamente a versão do painel e do README. Gere `dist/` antes de enviar à branch pública:
+Edite somente `src/` e atualize o changelog (os itens da versão atual aparecem no aviso de novidades do painel). O gerador pode incrementar `@version` e sincronizar automaticamente a versão do painel e do README. Gere `dist/` antes de enviar à branch pública:
 
 ```bash
 python scripts/configure_repo.py louanfontenele/BobbyEduc-Suite --branch main
@@ -119,7 +128,7 @@ Não altere o nome técnico nem o namespace sem planejar a migração dos usuár
 ## Privacidade e segurança
 
 - Nenhum pedido de reabertura é salvo sem autorização explícita do usuário: confirmação do popup por padrão, clique no modo direto ou ativação prévia do modo contínuo. Não há API remota própria, telemetria ou bibliotecas de runtime externas.
-- O histórico está em `localStorage` por origem/perfil de navegador. A associação de um arquivo é armazenada em IndexedDB quando a implementação permite. Cada subdomínio possui seu próprio histórico e preferências; não importe backups de um município em outro. O histórico **não é** sincronizado, criptografado nem separado por conta do site; em computador compartilhado, use perfis de navegador distintos.
+- O histórico está no IndexedDB do navegador, por origem/perfil (com `localStorage` como alternativa quando o IndexedDB não estiver disponível). A associação de um arquivo de backup também é armazenada em IndexedDB quando a implementação permite. Cada subdomínio possui seu próprio histórico e preferências; não importe backups de um município em outro. O histórico **não é** sincronizado, criptografado nem separado por conta do site; em computador compartilhado, use perfis de navegador distintos.
 - Não limpe os dados do site sem exportar backup JSON. Não use repositório, Issues, prints públicos ou sincronização externa para dados de professores/escolas sem autorização.
 - Se a confirmação falhar, confira manualmente o estado no BobbyEduc; o script não reenvia automaticamente tentativas incertas.
 - A reabertura em várias abas usa Web Locks quando disponível; outras operações de manutenção devem ser feitas em uma única aba. Não misture versões diferentes.
@@ -129,7 +138,9 @@ Consulte [SECURITY.md](SECURITY.md) e [guia de desenvolvimento](docs/DESENVOLVIM
 ## Testes e limites
 
 ```bash
+python scripts/configure_repo.py
 node --check BobbyEduc.user.js
+node --test tests/unit.test.cjs
 python scripts/configure_repo.py --check
 python tests/test_distribution.py
 pip install -r requirements-dev.txt
@@ -140,11 +151,13 @@ python tests/test_backup.py
 python tests/test_suite.py
 python tests/test_responsive.py
 python tests/test_automatic.py
+python tests/test_ui35.py
+python tests/test_v36.py
 ```
 
 Os testes usam exclusivamente dados e páginas fictícios. Não simulam uma autenticação real nem garantem compatibilidade de futuras versões do BobbyEduc. O monitoramento simples observa somente a tabela aberta. O modo contínuo opcional faz recarga da página no intervalo autorizado e opera a interface oficial; não funciona com o navegador fechado e pode sofrer atrasos em abas suspensas. Regras exibem sugestões, não impõem alterações. A fila permite selecionar registros restantes para uma **nova confirmação**, não retoma cegamente um lote.
 
-Em evolução: indeferimento em lote (aguarda validação de opções reais), IndexedDB para todo o histórico, armazenamento multi-formato direto em pastas versionadas, PDF nativo, classificação avançada além das heurísticas atuais, notificações de sistema e suporte a múltiplas contas. Não fazem parte desta versão. O backup adicional multiformato gera downloads separados; o arquivo diretamente vinculado conserva o formato único escolhido.
+Em evolução: indeferimento em lote (aguarda validação de opções reais), armazenamento multi-formato direto em pastas versionadas, PDF nativo, classificação avançada além das heurísticas atuais e suporte a múltiplas contas. Não fazem parte desta versão. O backup adicional multiformato gera downloads separados; o arquivo diretamente vinculado conserva o formato único escolhido.
 
 ## Créditos
 

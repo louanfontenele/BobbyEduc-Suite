@@ -4,7 +4,8 @@ Autor: Louan Fontenele. O cabeçalho é a primeira parte do userscript, sem BOM,
 
 ## Arquivos
 
-- `BobbyEduc.user.js`: fonte única, com cabeçalho e código.
+- `src/header.user.js`: cabeçalho editável; o código fica em `src/`.
+- `BobbyEduc.user.js`: script único gerado, com cabeçalho e código.
 - `dist/bobbyeduc-suite.meta.js`: somente o cabeçalho, byte a byte igual ao cabeçalho da distribuição.
 - `dist/bobbyeduc-suite.user.js`: cópia integral da fonte, instalável.
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## 3.6.0 — 2026-11-30
+
+- Histórico salvo no IndexedDB, sem o limite de cerca de 5 MB do armazenamento antigo; os registros existentes são migrados automaticamente.
+- Indicador de espaço usado no Histórico, com aviso a partir de 80%.
+- Histórico sincronizado entre abas abertas, sem recarregar.
+- Automação contínua avisa quando para ou quando reabre diários: notificação do navegador, som opcional e título da aba piscando.
+- Painel pode ficar em qualquer canto ou ser arrastado pelo cabeçalho; duplo clique volta ao canto escolhido.
+- Ajustes organizados em grupos: Uso diário, Prazo padrão, Monitoramento e avisos, Aparência e posição.
+- Registro de atividades com horário em cada linha, últimas 200 linhas e botão Copiar.
+- Textos com plural correto (1 diário, 2 diários) e contagens mais curtas; laranja só para alertas reais.
+- Abas navegáveis pelo teclado (setas, Home e End) e marcadas como abas para leitores de tela.
+- Captura da estrutura da página com dados pessoais trocados por caracteres genéricos, para testes fiéis ao sistema real.
+- Este aviso de novidades aparece uma vez após cada atualização.
+- Lista de solicitações mais leve: só é montada quando aberta, e a contagem de reaberturas anteriores usa cache.
+
+Para quem mantém o código: a fonte agora fica em `src/` (módulos legíveis, CSS e marcação separados) e o build gera o mesmo arquivo único `BobbyEduc.user.js` e `dist/`; novos testes unitários em Node (`tests/unit.test.cjs`) e ponta a ponta (`tests/test_v36.py`).
+
 ## 3.5.0 — 2026-11-30
 
 - Correção: em telas muito baixas (altura visível abaixo de 260 px, como celular em paisagem com zoom), o botão de confirmar o lote ficava fora da área visível do popup, porque uma regra posterior anulava o rodapé fixo.

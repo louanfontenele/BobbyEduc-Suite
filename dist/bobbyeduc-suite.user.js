@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BobbyEduc - Reabertura de diarios em lote
 // @namespace    local.bobbyeduc.chapadinha
-// @version      3.5.0
+// @version      3.6.0
 // @author       Louan Fontenele
 // @copyright    Louan Fontenele
 // @license      BobbyEduc Suite License 1.0; https://github.com/louanfontenele/BobbyEduc-Suite/blob/main/LICENSE
@@ -81,101 +81,453 @@ Não há concessão de direitos além daqueles expressamente previstos.
 (() => {
   'use strict';
   if (location.pathname.replace(/\/$/, '').toLowerCase() !== '/admin/diarios/solicitacoes') return;
-  if (document.getElementById('be-lote-host')) return;
-  const norm = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
-  const txt = el => (el?.innerText || el?.textContent || '').trim().replace(/\s+/g, ' ');
-  const visible = el => !!el && el.isConnected && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[hidden]');
-  const usable = el => visible(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true';
-  const all = (sel, root = document) => [...root.querySelectorAll(sel)];
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const waitFor = async (fn, desc, timeout = 15000) => {
-    const end = Date.now() + timeout;
-    while (Date.now() < end) { const result = fn(); if (result) return result; await sleep(125); }
-    throw new Error('Tempo esgotado: ' + desc);
+// Funções puras, sem DOM: testadas em Node por tests/unit.test.cjs. Não acessar document/window aqui.
+const norm = s =>
+  String(s ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+const brDate = s => s.split('-').reverse().join('/');
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const localDate = (days = 0) => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+function reasonCategory(m) {
+  const v = norm(m);
+  if (!v) return 'Não informado';
+  if (/nota|avaliacao|media|resultado/.test(v)) return 'Notas';
+  if (/frequencia|falta|presenca|chamada/.test(v)) return 'Frequência';
+  if (/conceito|parecer/.test(v)) return 'Conceitos';
+  if (/pendencia|pendente/.test(v)) return 'Pendências';
+  return 'Outros';
+}
+// Fills {variables} of a response template. Unknown or empty values keep the placeholder.
+function fillTemplate(template, { date, today, cells = [], reason, id, year }) {
+  const [professor, escola, turma, disciplina, periodo] = cells;
+  const values = {
+    data: brDate(date || ''),
+    hoje: brDate(today),
+    professor,
+    escola,
+    turma,
+    disciplina,
+    periodo,
+    motivo: reason,
+    id,
+    ano: year,
+    dias: date ? Math.round((Date.parse(date) - Date.parse(today)) / 86400000) : undefined,
   };
-  const unique = (items, desc) => { if (items.length > 1) throw new Error('Mais de um elemento encontrado: ' + desc); return items[0] || null; };
-  const button = (root, label) => unique(all('button, a, input[type=button], input[type=submit]', root).filter(el => usable(el) && norm(el.value && el.tagName === 'INPUT' ? el.value : txt(el)) === norm(label)), label);
-  const localDate = (days=0) => { const d = new Date(); d.setDate(d.getDate()+days); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
-  const brDate = s => s.split('-').reverse().join('/');
-  function setField(el, value) {
-    if (!usable(el) || el.readOnly) throw new Error('Campo indisponivel: ' + el.id);
-    const proto = el.tagName === 'SELECT' ? HTMLSelectElement.prototype : el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
-    el.dispatchEvent(new Event('input', {bubbles:true}));
-    el.dispatchEvent(new Event('change', {bubbles:true}));
-    if (el.value !== value) throw new Error('O campo nao aceitou o valor: ' + el.id);
+  return template.replace(
+    /\{(data|hoje|professor|escola|turma|disciplina|periodo|motivo|id|ano|dias)\}/g,
+    (m, k) => values[k] ?? m,
+  );
+}
+const columns = [
+  ['timestamp', 'Registro (ISO)'],
+  ['year', 'Ano'],
+  ['id', 'ID da solicitação'],
+  ['professor', 'Professor'],
+  ['escola', 'Escola'],
+  ['turma', 'Turma'],
+  ['disciplina', 'Disciplina'],
+  ['periodo', 'Período'],
+  ['motivo', 'Motivo original'],
+  ['resposta', 'Resposta'],
+  ['dataLimite', 'Data limite'],
+  ['status', 'Situação'],
+  ['confirmadoEm', 'Confirmação (ISO)'],
+  ['categoria', 'Categoria sugerida'],
+  ['observacao', 'Observação interna'],
+];
+const cell = (r, k) =>
+  r[k] === null && k === 'motivo'
+    ? '[Não lido]'
+    : k === 'categoria' && r.motivo === null
+      ? 'Não lido'
+      : String(k === 'categoria' ? r[k] || reasonCategory(r.motivo) : (r[k] ?? ''));
+const xml = s =>
+  String(s)
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+// CSV cell for Excel (semicolon separated): quoted, and protected against formula injection.
+function csvCell(s) {
+  if (/^[\s\u0000-\u001f]*[=+\-@]|^[\t\r\n]/.test(s)) s = "'" + s;
+  return '"' + s.replace(/"/g, '""') + '"';
+}
+// Markdown table cell: escapes HTML, backslashes and pipes; line breaks become <br>.
+function mdCell(s) {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\\/g, '\\\\')
+    .replace(/\|/g, '\\|')
+    .replace(/[\r\n]+/g, '<br>');
+}
+// XLSX real: pacote Office Open XML, ZIP sem compressão e sem dependências externas.
+const enc = new TextEncoder();
+const crcTable = Uint32Array.from({ length: 256 }, (_, n) => {
+  for (let i = 0; i < 8; i++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
+  return n >>> 0;
+});
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (const b of bytes) c = crcTable[(c ^ b) & 255] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function zip(files) {
+  let offset = 0,
+    centralSize = 0;
+  const parts = [],
+    central = [];
+  for (const [name, content] of Object.entries(files)) {
+    const n = enc.encode(name),
+      d = enc.encode(content),
+      crc = crc32(d),
+      h = new Uint8Array(30 + n.length),
+      v = new DataView(h.buffer);
+    v.setUint32(0, 0x04034b50, true);
+    v.setUint16(4, 20, true);
+    v.setUint16(6, 0x800, true);
+    v.setUint16(12, 33, true);
+    v.setUint32(14, crc, true);
+    v.setUint32(18, d.length, true);
+    v.setUint32(22, d.length, true);
+    v.setUint16(26, n.length, true);
+    h.set(n, 30);
+    parts.push(h, d);
+    const ch = new Uint8Array(46 + n.length),
+      cv = new DataView(ch.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x800, true);
+    cv.setUint16(14, 33, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, d.length, true);
+    cv.setUint32(24, d.length, true);
+    cv.setUint16(28, n.length, true);
+    cv.setUint32(42, offset, true);
+    ch.set(n, 46);
+    central.push(ch);
+    offset += h.length + d.length;
+    centralSize += ch.length;
   }
-  function formFields() {
-    const responses = all('textarea[id^="text_resposta"]').filter(visible);
-    const response = unique(responses, 'campo Resposta visivel');
-    if (!response) return null;
-    const suffix = response.id.slice('text_resposta'.length);
-    if (!suffix) throw new Error('ID da solicitacao ausente.');
-    const situation = document.getElementById('select_situacao' + suffix);
-    const date = document.getElementById('data_limite' + suffix);
-    if (!visible(situation) || !visible(date)) return null;
-    let root = response.closest('.modal, [role="dialog"], .modal-content');
-    if (!root || !root.contains(situation) || !root.contains(date)) {
-      root = response.parentElement;
-      while (root && root !== document.body && !(root.contains(situation) && root.contains(date) && button(root,'Salvar'))) root = root.parentElement;
+  const end = new Uint8Array(22),
+    ev = new DataView(end.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, central.length, true);
+  ev.setUint16(10, central.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, end], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+}
+// Mescla sem apagar: mesma chave de registro; uma confirmação substitui uma tentativa sem confirmação.
+function historyKey(r) {
+  return JSON.stringify([r.timestamp, r.id, r.year, r.professor, r.escola, r.turma, r.disciplina, r.periodo]);
+}
+function mergeHistory(base, incoming) {
+  const map = new Map(base.map(r => [historyKey(r), r]));
+  let added = 0,
+    upgraded = 0;
+  for (const r of incoming) {
+    const k = historyKey(r),
+      old = map.get(k);
+    if (!old) {
+      map.set(k, r);
+      added++;
+    } else if (old.status === 'Resultado pendente de confirmação' && r.status === 'Reabertura confirmada') {
+      map.set(k, r);
+      upgraded++;
     }
-    if (!root || root === document.body) throw new Error('Nao foi possivel isolar o formulario.');
-    const save = button(root, 'Salvar');
-    if (!save) return null;
-    return {response, situation, date, root, save, suffix};
   }
-  function listTable() {
-    const tables = all('table').filter(t => {
-      if (!visible(t)) return false;
-      const headers = norm(all('th',t).map(txt).join(' '));
-      return ['professor','escola','turma','disciplina','periodo'].every(h => headers.includes(h));
-    });
-    return unique(tables, 'tabela de solicitacoes');
+  const list = [...map.values()].sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)));
+  return { list, added, upgraded };
+}
+function anonymizeText(t) {
+  return t.replace(/\p{L}/gu, c => (/\p{Lu}/u.test(c) ? 'X' : 'x')).replace(/\p{N}/gu, '0');
+}
+function validAutoInterval(value, unit) {
+  const factor = { seconds: 1000, minutes: 60000, hours: 3600000 }[unit],
+    ms = value * factor;
+  return (
+    Number.isSafeInteger(value) &&
+    value > 0 &&
+    Number.isSafeInteger(ms) &&
+    ms >= 60000 &&
+    Number.isSafeInteger(Date.now() + ms)
+  );
+}
+function durationText(ms) {
+  const t = Math.max(0, Math.ceil(ms / 1000)),
+    h = Math.floor(t / 3600),
+    m = Math.floor((t % 3600) / 60),
+    z = t % 60;
+  return (h ? h + 'h ' : '') + (m || h ? m + 'min ' : '') + z + 's';
+}
+const defaults = {
+  autoload: true,
+  skipconfirmation: false,
+  autoevery: 5,
+  autounit: 'minutes',
+  monitor: false,
+  monitorinterval: 5,
+  sound: false,
+  defaultdays: 2,
+  weekend: false,
+  blankreason: false,
+  recurrence: true,
+  seconds: 30,
+  themechoice: 'auto',
+  compact: false,
+  panelwidth: 570,
+  notify: true,
+  dock: 'tr',
+  drag: null,
+  seenversion: '',
+  models: [],
+  profiles: [],
+  rules: [],
+  extraformats: [],
+};
+function validSettings(v) {
+  const o = { ...defaults };
+  if (!v || typeof v !== 'object') return o;
+  if (['seconds', 'minutes', 'hours'].includes(v.autounit) && validAutoInterval(v.autoevery, v.autounit)) {
+    o.autoevery = v.autoevery;
+    o.autounit = v.autounit;
   }
-  function scan(table) {
-    if (!table) return [];
-    const rows = [];
-    for (const tr of all('tr', table)) {
-      if (!visible(tr)) continue;
-      const action = button(tr, 'Solicitação');
-      if (!action) continue;
-      const cells = [...tr.cells].slice(0,5).map(txt);
-      if (cells.length !== 5 || cells.some(v => !v)) throw new Error('Linha com estrutura inesperada.');
-      // A identidade usa os cinco campos da tabela. Duplicatas bloqueiam o lote.
-      rows.push({key: JSON.stringify(cells.map(norm)), cells, action});
+  for (const k of [
+    'autoload',
+    'skipconfirmation',
+    'monitor',
+    'sound',
+    'weekend',
+    'blankreason',
+    'recurrence',
+    'compact',
+    'notify',
+  ])
+    if (typeof v[k] === 'boolean') o[k] = v[k];
+  for (const [k, min, max] of [
+    ['monitorinterval', 1, 60],
+    ['defaultdays', 0, 30],
+    ['seconds', 1, 600],
+    ['panelwidth', 400, 850],
+  ])
+    if (Number.isInteger(v[k]) && v[k] >= min && v[k] <= max) o[k] = v[k];
+  if (['auto', 'light', 'dark'].includes(v.themechoice)) o.themechoice = v.themechoice;
+  if (['tr', 'tl', 'br', 'bl'].includes(v.dock)) o.dock = v.dock;
+  const inUnit = n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
+  if (v.drag && inUnit(v.drag.x) && inUnit(v.drag.y)) o.drag = { x: v.drag.x, y: v.drag.y };
+  if (typeof v.seenversion === 'string' && /^\d+\.\d+\.\d+$/.test(v.seenversion)) o.seenversion = v.seenversion;
+  o.models = Array.isArray(v.models)
+    ? v.models
+        .filter(x => x && typeof x.name === 'string' && typeof x.text === 'string')
+        .slice(0, 100)
+        .map(x => ({ name: x.name.slice(0, 100), text: x.text.slice(0, 4000) }))
+    : [];
+  o.profiles = Array.isArray(v.profiles)
+    ? v.profiles
+        .filter(
+          x =>
+            x &&
+            typeof x.name === 'string' &&
+            Array.isArray(x.filters) &&
+            x.filters.length === 5 &&
+            x.filters.every(f => f === null || (Array.isArray(f) && f.every(y => typeof y === 'string'))),
+        )
+        .slice(0, 100)
+        .map(x => ({
+          name: x.name.slice(0, 100),
+          filters: x.filters,
+          search: typeof x.search === 'string' ? x.search.slice(0, 500) : '',
+        }))
+    : [];
+  o.rules = Array.isArray(v.rules)
+    ? v.rules
+        .filter(
+          x =>
+            x &&
+            Number.isInteger(x.field) &&
+            x.field >= 0 &&
+            x.field <= 5 &&
+            typeof x.value === 'string' &&
+            x.value.trim() &&
+            Number.isInteger(x.days) &&
+            x.days >= 0 &&
+            x.days <= 30,
+        )
+        .slice(0, 100)
+        .map(x => ({ field: x.field, value: x.value.slice(0, 200), days: x.days }))
+    : [];
+  o.extraformats = Array.isArray(v.extraformats)
+    ? [...new Set(v.extraformats.filter(x => ['xlsx', 'csv', 'txt', 'md', 'json', 'html'].includes(x)))]
+    : [];
+  return o;
+}
+function validateImport(raw) {
+  if (!Array.isArray(raw)) throw Error('O JSON deve conter uma lista de registros.');
+  return raw.map(r => {
+    if (
+      !r ||
+      typeof r !== 'object' ||
+      Array.isArray(r) ||
+      !['timestamp', 'id', 'professor', 'escola', 'status'].every(k => typeof r[k] === 'string') ||
+      !Number.isFinite(Date.parse(r.timestamp))
+    )
+      throw Error('Registro inválido no arquivo.');
+    const clean = {};
+    for (const [k] of columns) {
+      if (r[k] !== undefined && r[k] !== null && typeof r[k] !== 'string')
+        throw Error('Campo inválido: ' + k);
+      if (r[k] !== undefined) clean[k] = r[k];
     }
-    if (new Set(rows.map(r=>r.key)).size !== rows.length) throw new Error('Solicitacoes com os mesmos cinco campos. Nao e seguro distinguir essas linhas; use o sistema manualmente.');
-    return rows;
+    return clean;
+  });
+}
+// Adaptador da página do BobbyEduc: utilitários de DOM, tabela, formulário e avisos.
+if (document.getElementById('be-lote-host')) return;
+const txt = el => (el?.innerText || el?.textContent || '').trim().replace(/\s+/g, ' ');
+const visible = el =>
+  !!el &&
+  el.isConnected &&
+  el.getClientRects().length > 0 &&
+  getComputedStyle(el).visibility !== 'hidden' &&
+  !el.closest('[hidden]');
+const usable = el => visible(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true';
+const all = (sel, root = document) => [...root.querySelectorAll(sel)];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const waitFor = async (fn, desc, timeout = 15000) => {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    const result = fn();
+    if (result) return result;
+    await sleep(125);
   }
-  function successAlert() {
-    const expected = 'solicitacao atendida com sucesso';
-    const roots = all('.swal2-popup, .sweet-alert, .swal-modal, [role="alertdialog"]').filter(visible);
-    for (const root of roots) {
-      if (!norm(txt(root)).includes(expected)) continue;
-      const ok = button(root,'OK') || unique(all('button.swal2-confirm, button.confirm, button.swal-button--confirm',root).filter(usable), 'confirmacao de sucesso');
-      if (ok) return {root,ok};
+  throw new Error('Tempo esgotado: ' + desc);
+};
+const unique = (items, desc) => {
+  if (items.length > 1) throw new Error('Mais de um elemento encontrado: ' + desc);
+  return items[0] || null;
+};
+const button = (root, label) =>
+  unique(
+    all('button, a, input[type=button], input[type=submit]', root).filter(
+      el => usable(el) && norm(el.value && el.tagName === 'INPUT' ? el.value : txt(el)) === norm(label),
+    ),
+    label,
+  );
+function setField(el, value) {
+  if (!usable(el) || el.readOnly) throw new Error('Campo indisponivel: ' + el.id);
+  const proto =
+    el.tagName === 'SELECT'
+      ? HTMLSelectElement.prototype
+      : el.tagName === 'TEXTAREA'
+        ? HTMLTextAreaElement.prototype
+        : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  if (el.value !== value) throw new Error('O campo nao aceitou o valor: ' + el.id);
+}
+function formFields() {
+  const responses = all('textarea[id^="text_resposta"]').filter(visible);
+  const response = unique(responses, 'campo Resposta visivel');
+  if (!response) return null;
+  const suffix = response.id.slice('text_resposta'.length);
+  if (!suffix) throw new Error('ID da solicitacao ausente.');
+  const situation = document.getElementById('select_situacao' + suffix);
+  const date = document.getElementById('data_limite' + suffix);
+  if (!visible(situation) || !visible(date)) return null;
+  let root = response.closest('.modal, [role="dialog"], .modal-content');
+  if (!root || !root.contains(situation) || !root.contains(date)) {
+    root = response.parentElement;
+    while (
+      root &&
+      root !== document.body &&
+      !(root.contains(situation) && root.contains(date) && button(root, 'Salvar'))
+    )
+      root = root.parentElement;
+  }
+  if (!root || root === document.body) throw new Error('Nao foi possivel isolar o formulario.');
+  const save = button(root, 'Salvar');
+  if (!save) return null;
+  return { response, situation, date, root, save, suffix };
+}
+function listTable() {
+  const tables = all('table').filter(t => {
+    if (!visible(t)) return false;
+    const headers = norm(all('th', t).map(txt).join(' '));
+    return ['professor', 'escola', 'turma', 'disciplina', 'periodo'].every(h => headers.includes(h));
+  });
+  return unique(tables, 'tabela de solicitacoes');
+}
+function scan(table) {
+  if (!table) return [];
+  const rows = [];
+  for (const tr of all('tr', table)) {
+    if (!visible(tr)) continue;
+    const action = button(tr, 'Solicitação');
+    if (!action) continue;
+    const cells = [...tr.cells].slice(0, 5).map(txt);
+    if (cells.length !== 5 || cells.some(v => !v)) throw new Error('Linha com estrutura inesperada.');
+    // A identidade usa os cinco campos da tabela. Duplicatas bloqueiam o lote.
+    rows.push({ key: JSON.stringify(cells.map(norm)), cells, action });
+  }
+  if (new Set(rows.map(r => r.key)).size !== rows.length)
+    throw new Error(
+      'Solicitacoes com os mesmos cinco campos. Nao e seguro distinguir essas linhas; use o sistema manualmente.',
+    );
+  return rows;
+}
+function successAlert() {
+  const expected = 'solicitacao atendida com sucesso';
+  const roots = all('.swal2-popup, .sweet-alert, .swal-modal, [role="alertdialog"]').filter(visible);
+  for (const root of roots) {
+    if (!norm(txt(root)).includes(expected)) continue;
+    const ok =
+      button(root, 'OK') ||
+      unique(
+        all('button.swal2-confirm, button.confirm, button.swal-button--confirm', root).filter(usable),
+        'confirmacao de sucesso',
+      );
+    if (ok) return { root, ok };
+  }
+  // Fallback para versoes diferentes do SweetAlert, sem clicar em OK de outros avisos.
+  const headings = all('h1,h2,h3,[role="heading"]').filter(el => visible(el) && norm(txt(el)) === expected);
+  for (const heading of headings) {
+    let root = heading.parentElement;
+    for (let i = 0; root && root !== document.body && i < 5; i++, root = root.parentElement) {
+      const ok = button(root, 'OK');
+      if (ok) return { root, ok };
     }
-    // Fallback para versoes diferentes do SweetAlert, sem clicar em OK de outros avisos.
-    const headings = all('h1,h2,h3,[role="heading"]').filter(el => visible(el) && norm(txt(el)) === expected);
-    for (const heading of headings) {
-      let root = heading.parentElement;
-      for (let i=0;root && root!==document.body && i<5;i++,root=root.parentElement) {
-        const ok = button(root,'OK'); if (ok) return {root,ok};
-      }
-    }
-    return null;
   }
-  function currentYear(table) {
-    const root = table?.closest('.modal, [role="dialog"], .modal-content');
-    if (!root) return '';
-    const candidates = all('input,select',root).filter(el=>visible(el) && /^\d{4}$/.test(el.value));
-    return candidates.length === 1 ? candidates[0].value : '';
-  }
-
-  const host=document.createElement('div'); host.id='be-lote-host';
-  host.style.cssText='position:fixed;left:0;top:0;z-index:2147483646;width:215px;max-width:100%;';
-  document.body.append(host); const shadow=host.attachShadow({mode:'open'});
-  shadow.innerHTML=`<style>
+  return null;
+}
+function currentYear(table) {
+  const root = table?.closest('.modal, [role="dialog"], .modal-content');
+  if (!root) return '';
+  const candidates = all('input,select', root).filter(el => visible(el) && /^\d{4}$/.test(el.value));
+  return candidates.length === 1 ? candidates[0].value : '';
+}
+// Painel em Shadow DOM, marcação e ícones SVG internos.
+const host = document.createElement('div');
+host.id = 'be-lote-host';
+host.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483646;width:215px;max-width:100%;';
+document.body.append(host);
+const shadow = host.attachShadow({ mode: 'open' });
+shadow.innerHTML = `<style>
   /* BobbyEduc Suite UI 3.5: one stylesheet, no overrides between layers. Order: tokens, base, layout, components, dialog, responsive. */
   :host{font:14px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#0f1b3d;-webkit-text-size-adjust:100%;text-size-adjust:100%}
   *{box-sizing:border-box}[hidden]{display:none!important}
@@ -414,393 +766,2886 @@ Não há concessão de direitos além daqueles expressamente previstos.
   }
   @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
   @media (forced-colors:active){.panel .tabs .active,.panel button.primary,.panel .quick button[aria-pressed=true]{border:2px solid Highlight}.panel button:focus-visible,.panel summary:focus-visible{outline-color:Highlight}summary::after{border-color:CanvasText}}
-  </style><button class="launcher" id="launcher" type="button" aria-label="Abrir automação BobbyEduc" aria-controls="panel" aria-expanded="false"><svg class="launch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16l2 2 5-5"/></svg><span class="launch-title" id="launchTitle">BobbyEduc · Automação</span><span class="launch-plus" aria-hidden="true">+</span></button><div class="panel" id="panel" hidden><header><div><strong>BobbyEduc Suite</strong><small>Gestão de reaberturas · v3.5.0</small></div><button id="theme" aria-label="Alternar tema" title="Alternar tema">◐</button><button id="toggle" type="button" aria-label="Minimizar automação" title="Minimizar painel (Alt+Shift+B)" aria-keyshortcuts="Alt+Shift+B">−</button></header><main id="main">
-  <nav class="tabs" aria-label="Seções da automação"><button id="tabwork" class="active" aria-pressed="true">Solicitações</button><button id="tabhistory" aria-pressed="false">Histórico</button><button id="tabdashboard" aria-pressed="false">Painel</button><button id="tabsettings" aria-pressed="false" aria-label="Configurações">Ajustes</button></nav>
-  <div id="autobar" class="section" hidden><strong>Automação contínua</strong><div id="autostatus" class="hint" role="timer" aria-live="off"></div><button id="autostop" class="stop full" type="button">Desativar automático</button></div><div id="work"><button id="scan" class="full primary">Carregar solicitações pendentes</button>
+  
+  /* Drag handle: the header moves the panel on wide screens */
+  :host(:not([data-be-narrow])) header{cursor:grab;touch-action:none;user-select:none}
+  :host(:not([data-be-narrow])) header:active{cursor:grabbing}
+  header button{cursor:pointer}
+  #panelwidthvalue{font-weight:500;color:var(--muted);font-variant-numeric:tabular-nums}
+  .logbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 4px}
+  @media not (any-pointer:coarse){.logbar button{min-height:28px;padding:3px 9px;font-size:12px}}
+  /* What's new (shown once after an update) */
+  .whatsnew{margin-bottom:10px;padding:10px 12px;border:1px solid var(--accent);border-radius:var(--radius);background:var(--accent-soft)}
+  .whatsnew-head{display:flex;align-items:center;gap:8px}.whatsnew-head strong{flex:1;display:flex;align-items:center;min-width:0}
+  .whatsnew-head .be-icon{margin-inline-end:6px;color:var(--accent-text)}
+  @media not (any-pointer:coarse){.whatsnew-head button{min-height:28px;padding:3px 10px;font-size:12px}}
+  .whatsnew ul{margin:8px 0 0;padding-left:18px;max-height:180px;overflow:auto;font-size:12px;line-height:1.5}
+  .whatsnew li{margin:3px 0}
+</style>
+<button class="launcher" id="launcher" type="button" aria-label="Abrir automação BobbyEduc" aria-controls="panel" aria-expanded="false"><svg class="launch-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16l2 2 5-5"/></svg><span class="launch-title" id="launchTitle">BobbyEduc · Automação</span><span class="launch-plus" aria-hidden="true">+</span></button>
+<div class="panel" id="panel" hidden>
+<header><div><strong>BobbyEduc Suite</strong><small>Gestão de reaberturas · v3.6.0</small></div><button id="theme" aria-label="Alternar tema" title="Alternar tema">◐</button><button id="toggle" type="button" aria-label="Minimizar automação" title="Minimizar painel (Alt+Shift+B)" aria-keyshortcuts="Alt+Shift+B">−</button></header>
+<main id="main">
+  
+<div id="whatsnew" class="whatsnew" role="region" aria-labelledby="whatsnewtitle" hidden><div class="whatsnew-head"><strong id="whatsnewtitle"></strong><button id="whatsnewok" type="button">Entendi</button></div><ul id="whatsnewlist"></ul></div>
+<nav class="tabs" role="tablist" aria-label="Seções da automação"><button id="tabwork" class="active" role="tab" aria-selected="true" aria-controls="work">Solicitações</button><button id="tabhistory" role="tab" aria-selected="false" aria-controls="history" tabindex="-1">Histórico</button><button id="tabdashboard" role="tab" aria-selected="false" aria-controls="dashboard" tabindex="-1">Painel</button><button id="tabsettings" role="tab" aria-selected="false" aria-controls="settings" tabindex="-1">Ajustes</button></nav>
+  
+<div id="autobar" class="section" hidden><strong>Automação contínua</strong>
+<div id="autostatus" class="hint" role="timer" aria-live="off"></div><button id="autostop" class="stop full" type="button">Desativar automático</button></div>
+<div id="work" role="tabpanel" aria-labelledby="tabwork"><button id="scan" class="full primary">Carregar solicitações pendentes</button>
   <div class="stats"><div><small>Pendentes</small><b id="total">0</b></div><div><small>Filtradas</small><b id="matched">0</b></div><div><small>Selecionadas</small><b id="chosen">0</b></div></div>
-  <div class="section"><h3>Filtrar e selecionar</h3><input id="search" type="search" placeholder="Pesquisar em todos os campos e motivos"><details class="advanced" id="advanced"><summary>Filtros avançados <span class="advanced-count" id="filtercount">Todos</span></summary><div class="advanced-body"><div class="hint">Marque ou desmarque opções. Combine os filtros como desejar.</div><div class="grid filters" id="filters"></div><button id="clearfilters" class="full">Restaurar todos os filtros</button><div class="field"><label for="group">Agrupar por</label><select id="group"><option value="">Sem agrupamento</option><option value="0">Professor</option><option value="1">Escola</option><option value="2">Turma</option><option value="3">Disciplina</option><option value="4">Período</option></select></div></div></details><div class="row"><button id="all">Marcar filtradas</button><button id="none">Desmarcar todas</button></div><div class="hint" id="count"></div><details id="listdetails" class="advanced"><summary>Conferir lista</summary><div class="items" id="items"></div></details><div class="row mt"><button id="reasons">Ler motivos das filtradas (sem salvar)</button></div><div class="hint">A leitura abre e fecha cada solicitação. Não altera os campos.</div></div>
-  <div class="section"><h3>Prazo de reabertura</h3><label for="date">Data limite</label><input id="date" type="date"><div class="hint date-note" id="datenote"></div><div class="row quick" id="quick"><button data-days="0">Hoje</button><button data-days="1">Amanhã</button><button data-days="2">+2 dias</button><button data-days="3">+3 dias</button><button data-days="7">+7 dias</button></div><details id="responsedetails"><summary>Editar resposta automática</summary><div class="row"><select id="templatepick" aria-label="Modelo de resposta"></select></div><label for="response">Resposta automática</label><textarea id="response"></textarea></details><div class="hint">{data} = DD/MM/AAAA · deixe em branco para não responder.</div><div class="hint" id="responsepreview"></div></div>
-  <details class="section"><summary>Exportar lista</summary><div class="row"><select id="scope"><option value="filtered">Solicitações filtradas</option><option value="selected">Selecionadas visíveis</option><option value="all">Todas carregadas</option></select><select id="format"><option value="xlsx">Excel (.xlsx)</option><option value="csv">CSV</option><option value="txt">TXT</option><option value="md">Markdown</option><option value="json">JSON</option><option value="html">HTML</option></select><button id="export">Exportar</button></div><div class="hint">Motivos não lidos serão identificados como tal.</div></details>
-  <div id="resumearea" class="section" hidden><div id="resumetext"></div><div class="row"><button id="resumebtn">Conferir restantes</button><button id="resumedismiss" class="danger">Descartar fila</button></div></div><div class="sticky" id="workactions"><div id="actiondate" class="hint"></div><div class="row"><button id="test">Testar 1 (real)</button><button id="start" class="primary">Reabrir selecionadas</button></div><div id="actionhint" class="hint" role="status"></div></div></div>
-  <div id="history" hidden><div class="section"><h3>Histórico local de operações</h3><div class="hint">Salvo neste perfil do navegador. Não é sincronizado; exporte antes de limpar os dados. Não compartilhe relatórios sem autorização.</div><details class="section" id="backupsection"><summary>Backup em arquivo</summary><div class="hint">Relatório cumulativo de todo o histórico, independente da busca. Escolha uma pasta para criar um arquivo novo. O mesmo arquivo será atualizado após cada registro.</div><div class="row my"><select id="backupformat" aria-label="Formato do backup"><option value="xlsx">Excel (.xlsx)</option><option value="csv">CSV</option><option value="txt">TXT</option><option value="md">Markdown</option><option value="json">JSON (restaurável)</option><option value="html">HTML</option></select><button id="backupchoose">Escolher pasta</button></div><details class="section"><summary>Formatos adicionais por download</summary><div id="extraformats" class="grid"></div><div class="hint">Após cada lote com novos registros, baixa cópias cumulativas dos formatos marcados. O navegador pode pedir autorização para múltiplos downloads. Não substitui arquivos existentes.</div></details><div class="hint" id="backupstatus" role="status">Carregando configuração…</div><details class="section" id="backuphelp"><summary>Compatibilidade e solução de problemas</summary><div class="hint" id="backupbrowser" role="status"></div><button id="backupcheck" type="button" class="full">Verificar compatibilidade</button><div class="hint" id="backupdiagnostic" style="white-space:pre-wrap"></div><details id="helpgecko"><summary>Waterfox / Firefox / Zen / Floorp</summary><div class="hint">Não há seletor de pasta nativo. Se optar pela extensão File System Access, instale também o aplicativo auxiliar do mesmo autor, com autorização da organização. O erro webext.fsa.app indica aplicativo ausente ou não registrado neste navegador. Reinicie o navegador. Se persistir, consulte o suporte do projeto. A extensão pede acesso amplo a sites; o modo download não precisa dela. A vinculação pode precisar ser refeita após reiniciar.</div><p><a href="https://addons.mozilla.org/pt-BR/firefox/addon/file-system-access/" target="_blank" rel="noopener noreferrer">Extensão oficial</a> · <a href="https://github.com/ichaoX/ext-file/releases" target="_blank" rel="noopener noreferrer">Aplicativo auxiliar</a> · <a href="https://github.com/ichaoX/ext-file/issues" target="_blank" rel="noopener noreferrer">Suporte</a></p></details><details id="helpbrave"><summary>Brave</summary><div class="hint">Se a API não estiver disponível e for permitido pela organização, abra o endereço abaixo, habilite File System Access API (se a opção existir) e reinicie o Brave. Essa alteração habilita acesso a arquivos mediante autorização do usuário; não é necessária para downloads comuns. Se o navegador oferecer Permitir em todas as visitas ao recuperar o arquivo vinculado, escolha essa opção para evitar novas autorizações.</div><input id="braveflag" readonly value="brave://flags/#file-system-access-api" aria-label="Endereço da configuração Brave"></details><details id="helpchromium"><summary>Chrome / Edge / Opera / Vivaldi</summary><div class="hint">Use versão desktop atualizada, página HTTPS e janela normal. Vincule a pasta. Se o navegador pedir autorização novamente ao voltar ao site, clique em Autorizar acesso ao arquivo e escolha Permitir em todas as visitas, se disponível. O backup continuará automaticamente enquanto a permissão estiver concedida. Nem todos os derivados Chromium oferecem acesso persistente; não desative proteções.</div></details><details id="helpfallback"><summary>Safari / outros / alternativa universal</summary><div class="hint">Ative “Baixar cópia cumulativa ao final de cada lote”. Cada download contém todo o histórico; não substitui automaticamente o mesmo arquivo. Use Backup JSON para restaurar em outro perfil. O histórico local permanece separado por navegador.</div></details></details><div class="row my"><button id="backupsync">Atualizar arquivo</button><button id="backupdisconnect">Desvincular</button></div><label class="choice"><input type="checkbox" id="backupauto"> Baixar cópia cumulativa ao final de cada lote (alternativa à pasta vinculada)</label><div class="row my"><button id="backupdownload">Baixar cópia completa</button><button id="backupjson">Backup JSON</button><button id="backupimport">Restaurar JSON</button></div><input type="file" id="backupfile" accept=".json,application/json" hidden><div class="hint">A restauração mescla registros, sem apagar o histórico atual. Apenas JSON é restaurável. Use uma pasta protegida; os relatórios contêm dados profissionais.</div></details><input id="historysearch" type="search" placeholder="Pesquisar no histórico"><div class="row"><select id="histstatus"><option value="">Todas situações</option><option>Reabertura confirmada</option><option>Resultado pendente de confirmação</option></select><select id="histcategory"><option value="">Todos os motivos</option><option>Notas</option><option>Frequência</option><option>Conceitos</option><option>Pendências</option><option>Outros</option><option>Não informado</option></select><select id="histperiod"><option value="all">Todo período</option><option value="month">Este mês</option><option value="week">Últimos 7 dias</option></select></div><div class="row be-pagination"><button id="histprev">Anterior</button><span id="histpage"></span><button id="histnext">Próxima</button><button id="histprint">Imprimir / PDF</button></div><div class="row my"><select id="historyformat"><option value="xlsx">Excel (.xlsx)</option><option value="csv">CSV</option><option value="txt">TXT</option><option value="md">Markdown</option><option value="json">JSON</option><option value="html">HTML</option></select><button id="historyexport">Exportar histórico</button></div><div class="hint" id="historycount"></div><div class="items" id="historyitems"></div><button id="historyclear" class="danger">Limpar histórico local</button></div></div>
-  <div id="dashboard" hidden><div class="section"><h3>Visão geral · histórico deste navegador</h3><select id="dashperiod"><option value="month">Este mês</option><option value="week">Últimos 7 dias</option><option value="all">Todo o histórico</option></select><div class="stats" id="dashstats"></div><div id="dashchart"></div><div id="dashrank"></div><div id="dashteachers"></div><div id="dashreasons"></div><div class="hint">Indicadores baseados apenas nas operações locais confirmadas.</div></div></div>
-  <div id="settings" hidden><div class="section"><h3>Uso diário</h3><label class="choice"><input type="checkbox" id="autoload"> Carregar ao abrir o painel</label><label class="choice"><input type="checkbox" id="skipconfirmation"> Ignorar confirmação de reabertura (modo direto)</label><div class="hint">Ao ativar, clicar em Reabrir ou Testar 1 inicia uma operação real sem o popup do lote. Desativado por padrão. A revisão de uma fila anterior continua obrigatória.</div><details class="section" id="autoconfig"><summary>Automação contínua (opcional)</summary><div class="hint">Recarrega a página e reabre todas as solicitações identificadas no ano autorizado, sem popup. Use apenas quando autorizado pela organização. Os filtros manuais não limitam este modo.</div><label for="autoevery">Intervalo entre ciclos</label><div class="row"><input id="autoevery" type="number" min="1" step="1" inputmode="numeric" aria-label="Quantidade do intervalo"><select id="autounit" aria-label="Unidade do intervalo"><option value="seconds">Segundos</option><option value="minutes">Minutos</option><option value="hours">Horas</option></select></div><div id="autoconfighint" class="hint">Mínimo de 60 segundos. O prazo e a resposta padrão serão usados. A aba precisa permanecer aberta e autenticada.</div><button id="autostart" type="button" class="primary full">Ativar automação contínua</button></details><label class="choice"><input type="checkbox" id="monitor"> Monitorar lista já aberta (sem abrir formulários)</label><label>Intervalo (minutos)<input id="monitorinterval" type="number" min="1" max="60"></label><label class="choice"><input type="checkbox" id="sound"> Aviso sonoro (quando permitido)</label><label>Prazo padrão (dias corridos)<input id="defaultdays" type="number" min="0" max="30"></label><label class="choice"><input type="checkbox" id="weekend"> Sugerir próximo dia útil quando o prazo cair no fim de semana</label><label class="choice"><input type="checkbox" id="blankreason"> Interromper antes de salvar se o motivo estiver vazio</label><label class="choice"><input type="checkbox" id="recurrence"> Avisar sobre reaberturas anteriores</label><label>Tempo manual estimado por diário (segundos)<input id="seconds" type="number" min="1" max="600"></label><label>Tema<select id="themechoice"><option value="auto">Sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label><label class="choice"><input type="checkbox" id="compact"> Modo compacto</label><label>Largura do painel<input id="panelwidth" type="range" min="400" max="850"></label></div>
-  <details class="section"><summary>Modelos de resposta</summary><input id="modelname" placeholder="Nome"><textarea id="modeltext" placeholder="Resposta"></textarea><div class="hint">Variáveis: {data}, {hoje}, {professor}, {escola}, {turma}, {disciplina}, {periodo}, {motivo}, {id}, {ano}, {dias}.</div><button id="modelsav">Salvar modelo</button><div id="modelitems"></div></details>
-  <details class="section"><summary>Perfis de filtros</summary><input id="profilename" placeholder="Nome do perfil"><button id="profilesav">Salvar filtros atuais</button><div id="profileitems"></div></details>
-  <details class="section"><summary>Regras de sugestão (não salvam automaticamente)</summary><select id="rulefield"><option value="0">Professor</option><option value="1">Escola</option><option value="2">Turma</option><option value="3">Disciplina</option><option value="4">Período</option><option value="5">Motivo lido</option></select><input id="rulevalue" placeholder="Contém…"><input id="ruledays" type="number" min="0" max="30" value="3"><button id="rulesav">Adicionar regra de prazo</button><div id="ruleitems"></div><button id="rulesuggest">Consultar sugestões para seleção</button><div id="ruleoutput" class="hint"></div></details>
-  <details class="section"><summary>Configurações, diagnóstico e créditos</summary><div class="row"><button id="configexport">Exportar ajustes</button><button id="configimport">Importar ajustes</button></div><input id="configfile" type="file" accept=".json" hidden><button id="diagnose">Verificar página</button><pre id="diagout" class="log"></pre><div class="hint">BobbyEduc Suite 3.5.0 · Autor: Louan Fontenele · Licença de uso própria · Projeto independente.</div></details></div>
-  <div id="processcontrols" hidden><div class="bar" id="progressbar" role="progressbar" aria-label="Progresso do lote" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress"></div></div><div class="row"><button id="pause" hidden disabled>Pausar</button><button id="stop" class="stop" hidden disabled>Parar após a atual</button></div></div><div id="log" class="log" role="status" aria-live="polite">Pronto. Carregue as solicitações.</div></main><dialog class="review" id="review" aria-labelledby="reviewtitle" aria-describedby="reviewsubtitle"><div class="review-head"><div class="review-icon" aria-hidden="true">✓</div><div><h2 id="reviewtitle">Confirmar reabertura</h2><p id="reviewsubtitle"></p></div></div><div class="review-body"><div class="review-stats"><div><small>Diários</small><b id="reviewcount"></b></div><div><small>Data limite</small><b id="reviewdate"></b></div><div><small>Ano letivo</small><b id="reviewyear"></b></div></div><p><strong>Resposta automática</strong></p><div class="review-response" id="reviewresponse"></div><div class="review-summary" id="reviewscope"></div><details class="review-details" id="reviewdetails"><summary id="reviewdetailtitle">Conferir solicitações</summary><div class="review-details-content"><input type="search" id="reviewsearch" placeholder="Buscar professor, escola, turma, disciplina…" aria-label="Buscar no lote"><div class="hint" id="reviewmatches"></div><div class="review-list" id="reviewitems"></div></div></details><p class="review-note">Esta ação altera os diários no BobbyEduc. Confira a lista e a data antes de confirmar.</p></div><div class="review-footer"><button id="reviewcancel" type="button" autofocus>Cancelar</button><button id="reviewconfirm" class="primary" type="button">Confirmar reabertura</button></div></dialog></div>`;
-  const $=id=>shadow.getElementById(id);
-  $('braveflag').addEventListener('click',e=>e.currentTarget.select());
+  
+<div class="section"><h3>Filtrar e selecionar</h3><input id="search" type="search" placeholder="Pesquisar em todos os campos e motivos">
+<details class="advanced" id="advanced"><summary>Filtros avançados <span class="advanced-count" id="filtercount">Todos</span></summary><div class="advanced-body"><div class="hint">Marque ou desmarque opções. Combine os filtros como desejar.</div><div class="grid filters" id="filters"></div><button id="clearfilters" class="full">Restaurar todos os filtros</button><div class="field"><label for="group">Agrupar por</label><select id="group"><option value="">Sem agrupamento</option><option value="0">Professor</option><option value="1">Escola</option><option value="2">Turma</option><option value="3">Disciplina</option><option value="4">Período</option></select></div></div></details><div class="row"><button id="all">Marcar filtradas</button><button id="none">Desmarcar todas</button></div><div class="hint" id="count"></div>
+<details id="listdetails" class="advanced"><summary>Conferir lista</summary><div class="items" id="items"></div></details><div class="row mt"><button id="reasons">Ler motivos das filtradas (sem salvar)</button></div><div class="hint">A leitura abre e fecha cada solicitação. Não altera os campos.</div></div>
+  
+<div class="section"><h3>Prazo de reabertura</h3><label for="date">Data limite</label><input id="date" type="date"><div class="hint date-note" id="datenote"></div><div class="row quick" id="quick"><button data-days="0">Hoje</button><button data-days="1">Amanhã</button><button data-days="2">+2 dias</button><button data-days="3">+3 dias</button><button data-days="7">+7 dias</button></div>
+<details id="responsedetails"><summary>Editar resposta automática</summary><div class="row"><select id="templatepick" aria-label="Modelo de resposta"></select></div><label for="response">Resposta automática</label><textarea id="response"></textarea></details><div class="hint">{data} = DD/MM/AAAA · deixe em branco para não responder.</div><div class="hint" id="responsepreview"></div></div>
+  
+<details class="section"><summary>Exportar lista</summary><div class="row"><select id="scope"><option value="filtered">Solicitações filtradas</option><option value="selected">Selecionadas visíveis</option><option value="all">Todas carregadas</option></select><select id="format"><option value="xlsx">Excel (.xlsx)</option><option value="csv">CSV</option><option value="txt">TXT</option><option value="md">Markdown</option><option value="json">JSON</option><option value="html">HTML</option></select><button id="export">Exportar</button></div><div class="hint">Motivos não lidos serão identificados como tal.</div></details>
+  
+<div id="resumearea" class="section" hidden>
+<div id="resumetext"></div><div class="row"><button id="resumebtn">Conferir restantes</button><button id="resumedismiss" class="danger">Descartar fila</button></div></div><div class="sticky" id="workactions">
+<div id="actiondate" class="hint"></div><div class="row"><button id="test">Testar 1 (real)</button><button id="start" class="primary">Reabrir selecionadas</button></div>
+<div id="actionhint" class="hint" role="status"></div></div></div>
+  
+<div id="history" role="tabpanel" aria-labelledby="tabhistory" hidden>
+<div class="section"><h3>Histórico local de operações</h3><div class="hint">Salvo neste perfil do navegador. Não é sincronizado; exporte antes de limpar os dados. Não compartilhe relatórios sem autorização.</div>
+<details class="section" id="backupsection"><summary>Backup em arquivo</summary><div class="hint">Relatório cumulativo de todo o histórico, independente da busca. Escolha uma pasta para criar um arquivo novo. O mesmo arquivo será atualizado após cada registro.</div><div class="row my"><select id="backupformat" aria-label="Formato do backup"><option value="xlsx">Excel (.xlsx)</option><option value="csv">CSV</option><option value="txt">TXT</option><option value="md">Markdown</option><option value="json">JSON (restaurável)</option><option value="html">HTML</option></select><button id="backupchoose">Escolher pasta</button></div>
+<details class="section"><summary>Formatos adicionais por download</summary>
+<div id="extraformats" class="grid"></div><div class="hint">Após cada lote com novos registros, baixa cópias cumulativas dos formatos marcados. O navegador pode pedir autorização para múltiplos downloads. Não substitui arquivos existentes.</div></details><div class="hint" id="backupstatus" role="status">Carregando configuração…</div>
+<details class="section" id="backuphelp"><summary>Compatibilidade e solução de problemas</summary><div class="hint" id="backupbrowser" role="status"></div><button id="backupcheck" type="button" class="full">Verificar compatibilidade</button><div class="hint" id="backupdiagnostic" style="white-space:pre-wrap"></div>
+<details id="helpgecko"><summary>Waterfox / Firefox / Zen / Floorp</summary><div class="hint">Não há seletor de pasta nativo. Se optar pela extensão File System Access, instale também o aplicativo auxiliar do mesmo autor, com autorização da organização. O erro webext.fsa.app indica aplicativo ausente ou não registrado neste navegador. Reinicie o navegador. Se persistir, consulte o suporte do projeto. A extensão pede acesso amplo a sites; o modo download não precisa dela. A vinculação pode precisar ser refeita após reiniciar.</div><p><a href="https://addons.mozilla.org/pt-BR/firefox/addon/file-system-access/" target="_blank" rel="noopener noreferrer">Extensão oficial</a> · <a href="https://github.com/ichaoX/ext-file/releases" target="_blank" rel="noopener noreferrer">Aplicativo auxiliar</a> · <a href="https://github.com/ichaoX/ext-file/issues" target="_blank" rel="noopener noreferrer">Suporte</a></p></details>
+<details id="helpbrave"><summary>Brave</summary><div class="hint">Se a API não estiver disponível e for permitido pela organização, abra o endereço abaixo, habilite File System Access API (se a opção existir) e reinicie o Brave. Essa alteração habilita acesso a arquivos mediante autorização do usuário; não é necessária para downloads comuns. Se o navegador oferecer Permitir em todas as visitas ao recuperar o arquivo vinculado, escolha essa opção para evitar novas autorizações.</div><input id="braveflag" readonly value="brave://flags/#file-system-access-api" aria-label="Endereço da configuração Brave"></details>
+<details id="helpchromium"><summary>Chrome / Edge / Opera / Vivaldi</summary><div class="hint">Use versão desktop atualizada, página HTTPS e janela normal. Vincule a pasta. Se o navegador pedir autorização novamente ao voltar ao site, clique em Autorizar acesso ao arquivo e escolha Permitir em todas as visitas, se disponível. O backup continuará automaticamente enquanto a permissão estiver concedida. Nem todos os derivados Chromium oferecem acesso persistente; não desative proteções.</div></details>
+<details id="helpfallback"><summary>Safari / outros / alternativa universal</summary><div class="hint">Ative “Baixar cópia cumulativa ao final de cada lote”. Cada download contém todo o histórico; não substitui automaticamente o mesmo arquivo. Use Backup JSON para restaurar em outro perfil. O histórico local permanece separado por navegador.</div></details></details><div class="row my"><button id="backupsync">Atualizar arquivo</button><button id="backupdisconnect">Desvincular</button></div><label class="choice"><input type="checkbox" id="backupauto"> Baixar cópia cumulativa ao final de cada lote (alternativa à pasta vinculada)</label><div class="row my"><button id="backupdownload">Baixar cópia completa</button><button id="backupjson">Backup JSON</button><button id="backupimport">Restaurar JSON</button></div><input type="file" id="backupfile" accept=".json,application/json" hidden><div class="hint">A restauração mescla registros, sem apagar o histórico atual. Apenas JSON é restaurável. Use uma pasta protegida; os relatórios contêm dados profissionais.</div></details><input id="historysearch" type="search" placeholder="Pesquisar no histórico"><div class="row"><select id="histstatus"><option value="">Todas situações</option><option>Reabertura confirmada</option><option>Resultado pendente de confirmação</option></select><select id="histcategory"><option value="">Todos os motivos</option><option>Notas</option><option>Frequência</option><option>Conceitos</option><option>Pendências</option><option>Outros</option><option>Não informado</option></select><select id="histperiod"><option value="all">Todo período</option><option value="month">Este mês</option><option value="week">Últimos 7 dias</option></select></div><div class="row be-pagination"><button id="histprev">Anterior</button><span id="histpage"></span><button id="histnext">Próxima</button><button id="histprint">Imprimir / PDF</button></div><div class="row my"><select id="historyformat"><option value="xlsx">Excel (.xlsx)</option><option value="csv">CSV</option><option value="txt">TXT</option><option value="md">Markdown</option><option value="json">JSON</option><option value="html">HTML</option></select><button id="historyexport">Exportar histórico</button></div><div class="hint" id="historycount"></div><div class="hint" id="storageinfo" role="status"></div><div class="items" id="historyitems"></div><button id="historyclear" class="danger">Limpar histórico local</button></div></div>
+  
+<div id="dashboard" role="tabpanel" aria-labelledby="tabdashboard" hidden>
+<div class="section"><h3>Visão geral · histórico deste navegador</h3><select id="dashperiod"><option value="month">Este mês</option><option value="week">Últimos 7 dias</option><option value="all">Todo o histórico</option></select><div class="stats" id="dashstats"></div>
+<div id="dashchart"></div>
+<div id="dashrank"></div>
+<div id="dashteachers"></div>
+<div id="dashreasons"></div><div class="hint">Indicadores baseados apenas nas operações locais confirmadas.</div></div></div>
+  
+<div id="settings" role="tabpanel" aria-labelledby="tabsettings" hidden>
+<details class="section" id="setdaily" open><summary>Uso diário</summary><label class="choice"><input type="checkbox" id="autoload"> Carregar ao abrir o painel</label><label class="choice"><input type="checkbox" id="skipconfirmation"> Ignorar confirmação de reabertura (modo direto)</label><div class="hint">Ao ativar, clicar em Reabrir ou Testar 1 inicia uma operação real sem o popup do lote. Desativado por padrão. A revisão de uma fila anterior continua obrigatória.</div><label class="choice"><input type="checkbox" id="blankreason"> Interromper antes de salvar se o motivo estiver vazio</label><label class="choice"><input type="checkbox" id="recurrence"> Avisar sobre reaberturas anteriores</label><label>Tempo manual estimado por diário (segundos)<input id="seconds" type="number" min="1" max="600"></label></details>
+<details class="section" id="setdeadline" open><summary>Prazo padrão</summary><label>Dias corridos a partir de hoje<input id="defaultdays" type="number" min="0" max="30"></label><label class="choice"><input type="checkbox" id="weekend"> Sugerir próximo dia útil quando o prazo cair no fim de semana</label></details>
+<details class="section" id="setalerts"><summary>Monitoramento e avisos</summary><label class="choice"><input type="checkbox" id="monitor"> Monitorar lista já aberta (sem abrir formulários)</label><label>Intervalo do monitoramento (minutos)<input id="monitorinterval" type="number" min="1" max="60"></label><label class="choice"><input type="checkbox" id="sound"> Aviso sonoro (quando permitido)</label><label class="choice"><input type="checkbox" id="notify"> Notificar quando a automação contínua parar ou reabrir diários</label><div class="hint" id="notifyhint">Usa as notificações do navegador; a permissão é pedida ao ativar a automação. O título da aba também pisca quando a automação para.</div></details>
+<details class="section" id="setlook"><summary>Aparência e posição</summary><label>Tema<select id="themechoice"><option value="auto">Sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label><label class="choice"><input type="checkbox" id="compact"> Modo compacto</label><label for="panelwidth">Largura do painel <output id="panelwidthvalue" for="panelwidth"></output></label><input id="panelwidth" type="range" min="400" max="850" step="10"><label>Posição<select id="dock"><option value="tr">Canto superior direito</option><option value="tl">Canto superior esquerdo</option><option value="br">Canto inferior direito</option><option value="bl">Canto inferior esquerdo</option></select></label><div class="hint">Também é possível arrastar o painel pelo cabeçalho. Duplo clique no cabeçalho volta ao canto escolhido.</div><button id="dockreset" type="button" class="full">Voltar ao canto escolhido</button></details>
+<details class="section" id="autoconfig"><summary>Automação contínua (opcional)</summary><div class="hint">Recarrega a página e reabre todas as solicitações identificadas no ano autorizado, sem popup. Use apenas quando autorizado pela organização. Os filtros manuais não limitam este modo.</div><label for="autoevery">Intervalo entre ciclos</label><div class="row"><input id="autoevery" type="number" min="1" step="1" inputmode="numeric" aria-label="Quantidade do intervalo"><select id="autounit" aria-label="Unidade do intervalo"><option value="seconds">Segundos</option><option value="minutes">Minutos</option><option value="hours">Horas</option></select></div>
+<div id="autoconfighint" class="hint">Mínimo de 60 segundos. O prazo e a resposta padrão serão usados. A aba precisa permanecer aberta e autenticada.</div><button id="autostart" type="button" class="primary full">Ativar automação contínua</button></details>
+<details class="section"><summary>Modelos de resposta</summary><input id="modelname" placeholder="Nome"><textarea id="modeltext" placeholder="Resposta"></textarea><div class="hint">Variáveis: {data}, {hoje}, {professor}, {escola}, {turma}, {disciplina}, {periodo}, {motivo}, {id}, {ano}, {dias}.</div><button id="modelsav">Salvar modelo</button>
+<div id="modelitems"></div></details>
+  
+<details class="section"><summary>Perfis de filtros</summary><input id="profilename" placeholder="Nome do perfil"><button id="profilesav">Salvar filtros atuais</button>
+<div id="profileitems"></div></details>
+  
+<details class="section"><summary>Regras de sugestão (não salvam automaticamente)</summary><select id="rulefield"><option value="0">Professor</option><option value="1">Escola</option><option value="2">Turma</option><option value="3">Disciplina</option><option value="4">Período</option><option value="5">Motivo lido</option></select><input id="rulevalue" placeholder="Contém…"><input id="ruledays" type="number" min="0" max="30" value="3"><button id="rulesav">Adicionar regra de prazo</button>
+<div id="ruleitems"></div><button id="rulesuggest">Consultar sugestões para seleção</button>
+<div id="ruleoutput" class="hint"></div></details>
+  
+<details class="section"><summary>Configurações, diagnóstico e créditos</summary><div class="row"><button id="configexport">Exportar ajustes</button><button id="configimport">Importar ajustes</button></div><input id="configfile" type="file" accept=".json" hidden><div class="row"><button id="diagnose">Verificar página</button><button id="capture">Capturar estrutura (anonimizada)</button></div><div class="hint">A captura baixa um HTML só com a estrutura da página (tags, ids, classes e rótulos de botões). Nomes, turmas, motivos e valores digitados são trocados por caracteres genéricos. Capture com a lista aberta, com um formulário aberto e com o aviso de sucesso. Confira o arquivo antes de enviar.</div><pre id="diagout" class="log"></pre><div class="hint">BobbyEduc Suite 3.6.0 · Autor: Louan Fontenele · Licença de uso própria · Projeto independente.</div></details></div>
+  
+<div id="processcontrols" hidden><div class="bar" id="progressbar" role="progressbar" aria-label="Progresso do lote" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+<div id="progress"></div></div><div class="row"><button id="pause" hidden disabled>Pausar</button><button id="stop" class="stop" hidden disabled>Parar após a atual</button></div></div>
+<div class="logbar"><small id="loglabel">Registro de atividades</small><button id="copylog" type="button">Copiar</button></div><div id="log" class="log" role="status" aria-live="polite" aria-labelledby="loglabel"></div></main>
+<dialog class="review" id="review" aria-labelledby="reviewtitle" aria-describedby="reviewsubtitle"><div class="review-head"><div class="review-icon" aria-hidden="true">✓</div><div><h2 id="reviewtitle">Confirmar reabertura</h2><p id="reviewsubtitle"></p></div></div><div class="review-body"><div class="review-stats"><div><small>Diários</small><b id="reviewcount"></b></div><div><small>Data limite</small><b id="reviewdate"></b></div><div><small>Ano letivo</small><b id="reviewyear"></b></div></div><p><strong>Resposta automática</strong></p><div class="review-response" id="reviewresponse"></div><div class="review-summary" id="reviewscope"></div>
+<details class="review-details" id="reviewdetails"><summary id="reviewdetailtitle">Conferir solicitações</summary><div class="review-details-content"><input type="search" id="reviewsearch" placeholder="Buscar professor, escola, turma, disciplina…" aria-label="Buscar no lote"><div class="hint" id="reviewmatches"></div><div class="review-list" id="reviewitems"></div></div></details><p class="review-note">Esta ação altera os diários no BobbyEduc. Confira a lista e a data antes de confirmar.</p></div><div class="review-footer"><button id="reviewcancel" type="button" autofocus>Cancelar</button><button id="reviewconfirm" class="primary" type="button">Confirmar reabertura</button></div></dialog></div>`;
+const $ = id => shadow.getElementById(id);
+$('braveflag').addEventListener('click', e => e.currentTarget.select());
 
-  // Decorative inline SVG, no CDN, no external dependencies, labels remain plain text.
-  const iconPaths={
-    inbox:'M4 4h16l2 10v6H2v-6L4 4Zm-2 10h6l2 3h4l2-3h6',
-    history:'M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2',
-    chart:'M3 3v18h18M7 16v-4m5 4V8m5 8V5',
-    settings:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0-5v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4',
-    refresh:'M20 7v5h-5M4 17v-5h5M5 9a8 8 0 0 1 14-3l1 6M4 12l1 6a8 8 0 0 0 14-3',
-    unlock:'M7 11V7a5 5 0 0 1 10 0M5 11h14v10H5zM12 15v2',
-    check:'m4 12 5 5L20 6',
-    square:'M5 5h14v14H5z',
-    list:'M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1',
-    filter:'M3 5h18l-7 8v6l-4 2v-8z',
-    calendar:'M4 6h16v15H4zM8 3v6m8-6v6M4 11h16',
-    file:'M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6',
-    download:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
-    upload:'M12 16V4m-5 5 5-5 5 5M4 16v5h16v-5',
-    folder:'M3 6h7l2 2h9v12H3z',
-    link:'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2',
-    pause:'M8 5v14m8-14v14',
-    play:'m8 5 12 7-12 7z',
-    stop:'M6 6h12v12H6z',
-    left:'m15 5-7 7 7 7',
-    right:'m9 5 7 7-7 7',
-    print:'M7 8V3h10v5M6 17H3V9h18v8h-3M7 14h10v7H7z',
-    trash:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
-    edit:'m4 16 12-12 4 4L8 20H4zM13 7l4 4',
-    info:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 9v6m0-10h.01',
-    moon:'M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z',
-    sun:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M19 5l-1 1M6 18l-1 1',
-    minus:'M5 12h14',x:'m6 6 12 12M18 6 6 18',
-    save:'M4 3h13l3 3v15H4zM8 3v7h8V3M8 21v-7h8v7',
-    clock:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 5v5l3 2'
-  };
-  function uiIcon(name){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','be-icon');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');path.setAttribute('d',iconPaths[name]||iconPaths.info);svg.append(path);return svg;}
-  function iconLabel(el,name,label=el.textContent){
-    if(el.dataset.beIcon===name&&el.querySelector('.be-label')?.textContent===label)return;
-    const span=document.createElement('span');span.className='be-label';span.textContent=label;
-    el.dataset.beIcon=name;if(el.tagName==='BUTTON')el.classList.add('be-icon-control');
-    el.replaceChildren(uiIcon(name),span);
+// Decorative inline SVG, no CDN, no external dependencies, labels remain plain text.
+const iconPaths = {
+  inbox: 'M4 4h16l2 10v6H2v-6L4 4Zm-2 10h6l2 3h4l2-3h6',
+  history: 'M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2',
+  chart: 'M3 3v18h18M7 16v-4m5 4V8m5 8V5',
+  settings:
+    'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0-5v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4',
+  refresh: 'M20 7v5h-5M4 17v-5h5M5 9a8 8 0 0 1 14-3l1 6M4 12l1 6a8 8 0 0 0 14-3',
+  unlock: 'M7 11V7a5 5 0 0 1 10 0M5 11h14v10H5zM12 15v2',
+  check: 'm4 12 5 5L20 6',
+  square: 'M5 5h14v14H5z',
+  list: 'M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1',
+  filter: 'M3 5h18l-7 8v6l-4 2v-8z',
+  calendar: 'M4 6h16v15H4zM8 3v6m8-6v6M4 11h16',
+  file: 'M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
+  upload: 'M12 16V4m-5 5 5-5 5 5M4 16v5h16v-5',
+  folder: 'M3 6h7l2 2h9v12H3z',
+  link: 'M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2',
+  pause: 'M8 5v14m8-14v14',
+  play: 'm8 5 12 7-12 7z',
+  stop: 'M6 6h12v12H6z',
+  left: 'm15 5-7 7 7 7',
+  right: 'm9 5 7 7-7 7',
+  print: 'M7 8V3h10v5M6 17H3V9h18v8h-3M7 14h10v7H7z',
+  trash: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+  edit: 'm4 16 12-12 4 4L8 20H4zM13 7l4 4',
+  info: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 9v6m0-10h.01',
+  moon: 'M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z',
+  sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M19 5l-1 1M6 18l-1 1',
+  minus: 'M5 12h14',
+  x: 'm6 6 12 12M18 6 6 18',
+  save: 'M4 3h13l3 3v15H4zM8 3v7h8V3M8 21v-7h8v7',
+  clock: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 5v5l3 2',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  bell: 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10 21h4',
+  layout: 'M3 3h18v18H3zM3 9h18M9 9v12',
+  camera: 'M3 7h4l2-3h6l2 3h4v13H3zM12 10a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
+  sparkle: 'M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6',
+};
+function uiIcon(name) {
+  const ns = 'http://www.w3.org/2000/svg',
+    svg = document.createElementNS(ns, 'svg'),
+    path = document.createElementNS(ns, 'path');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'be-icon');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  path.setAttribute('d', iconPaths[name] || iconPaths.info);
+  svg.append(path);
+  return svg;
+}
+function iconLabel(el, name, label = el.textContent) {
+  if (el.dataset.beIcon === name && el.querySelector('.be-label')?.textContent === label) return;
+  const span = document.createElement('span');
+  span.className = 'be-label';
+  span.textContent = label;
+  el.dataset.beIcon = name;
+  if (el.tagName === 'BUTTON') el.classList.add('be-icon-control');
+  el.replaceChildren(uiIcon(name), span);
+}
+const staticIcons = {
+  copylog: 'copy',
+  capture: 'camera',
+  dockreset: 'refresh',
+  tabwork: 'inbox',
+  tabhistory: 'history',
+  tabdashboard: 'chart',
+  tabsettings: 'settings',
+  scan: 'refresh',
+  start: 'unlock',
+  test: 'check',
+  all: 'check',
+  none: 'square',
+  clearfilters: 'refresh',
+  reasons: 'file',
+  export: 'download',
+  resumebtn: 'list',
+  resumedismiss: 'trash',
+  backupchoose: 'folder',
+  backupsync: 'refresh',
+  backupdisconnect: 'link',
+  backupdownload: 'download',
+  backupjson: 'file',
+  backupimport: 'upload',
+  backupcheck: 'info',
+  histprev: 'left',
+  histnext: 'right',
+  histprint: 'print',
+  historyexport: 'download',
+  historyclear: 'trash',
+  autostart: 'play',
+  autostop: 'stop',
+  modelsav: 'save',
+  profilesav: 'save',
+  rulesav: 'save',
+  rulesuggest: 'list',
+  configexport: 'download',
+  configimport: 'upload',
+  diagnose: 'info',
+  pause: 'pause',
+  stop: 'stop',
+  reviewcancel: 'x',
+  reviewconfirm: 'unlock',
+};
+for (const [id, name] of Object.entries(staticIcons)) iconLabel($(id), name);
+for (const [id, name] of Object.entries({ theme: 'moon', toggle: 'minus' })) {
+  const el = $(id);
+  el.classList.add('be-icon-control');
+  el.replaceChildren(uiIcon(name));
+}
+for (const [selector, name] of [
+  ['#work .section h3', 'filter'],
+  ['#history h3', 'history'],
+  ['#dashboard h3', 'chart'],
+  ['#settings h3', 'settings'],
+  ['#autobar strong', 'clock'],
+]) {
+  const el = shadow.querySelector(selector);
+  if (el) iconLabel(el, name);
+}
+const deadlineHeading = $('date').closest('.section').querySelector('h3');
+iconLabel(deadlineHeading, 'calendar');
+for (const [id, name] of [
+  ['backupsection', 'folder'],
+  ['backuphelp', 'info'],
+  ['autoconfig', 'clock'],
+  ['responsedetails', 'edit'],
+  ['listdetails', 'list'],
+  ['setdaily', 'settings'],
+  ['setdeadline', 'calendar'],
+  ['setalerts', 'bell'],
+  ['setlook', 'layout'],
+]) {
+  const el = $(id).querySelector('summary');
+  iconLabel(el, name);
+  if (el.closest('.advanced')) el.classList.add('be-flex-summary');
+}
+const advancedSummary = $('advanced').querySelector('summary');
+advancedSummary.classList.add('be-flex-summary');
+advancedSummary.prepend(uiIcon('filter'));
+$('review').querySelector('.review-icon').replaceChildren(uiIcon('check'));
+for (const [id, label] of Object.entries({
+  search: 'Pesquisar solicitações',
+  historysearch: 'Pesquisar no histórico',
+  scope: 'Escopo da exportação',
+  format: 'Formato da lista',
+  histstatus: 'Filtrar situação',
+  histcategory: 'Filtrar motivo',
+  histperiod: 'Filtrar período',
+  historyformat: 'Formato do histórico',
+  dashperiod: 'Período dos indicadores',
+  modelname: 'Nome do modelo',
+  modeltext: 'Resposta do modelo',
+  profilename: 'Nome do perfil de filtros',
+  rulefield: 'Campo da regra',
+  rulevalue: 'Texto da regra',
+  ruledays: 'Dias sugeridos pela regra',
+}))
+  $(id).setAttribute('aria-label', label);
+// Keep the quick action above optional filters; the deadline is repeated here for review.
+$('work').querySelector('.stats').after($('workactions'));
+// Estado, preferências, ajustes e armazenamento local.
+const VERSION = "3.6.0";
+const RELEASE_NOTES = ["Histórico salvo no IndexedDB, sem o limite de cerca de 5 MB do armazenamento antigo; os registros existentes são migrados automaticamente.", "Indicador de espaço usado no Histórico, com aviso a partir de 80%.", "Histórico sincronizado entre abas abertas, sem recarregar.", "Automação contínua avisa quando para ou quando reabre diários: notificação do navegador, som opcional e título da aba piscando.", "Painel pode ficar em qualquer canto ou ser arrastado pelo cabeçalho; duplo clique volta ao canto escolhido.", "Ajustes organizados em grupos: Uso diário, Prazo padrão, Monitoramento e avisos, Aparência e posição.", "Registro de atividades com horário em cada linha, últimas 200 linhas e botão Copiar.", "Textos com plural correto (1 diário, 2 diários) e contagens mais curtas; laranja só para alertas reais.", "Abas navegáveis pelo teclado (setas, Home e End) e marcadas como abas para leitores de tela.", "Captura da estrutura da página com dados pessoais trocados por caracteres genéricos, para testes fiéis ao sistema real.", "Este aviso de novidades aparece uma vez após cada atualização.", "Lista de solicitações mais leve: só é montada quando aberta, e a contagem de reaberturas anteriores usa cache."];
+const storageKey = 'bobbyeduc.reabertura.v2.history',
+  prefsKey = 'bobbyeduc.reabertura.v2.prefs';
+function readStore(key, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? fallback;
+  } catch {
+    return fallback;
   }
-  const staticIcons={tabwork:'inbox',tabhistory:'history',tabdashboard:'chart',tabsettings:'settings',scan:'refresh',start:'unlock',test:'check',all:'check',none:'square',clearfilters:'refresh',reasons:'file',export:'download',resumebtn:'list',resumedismiss:'trash',backupchoose:'folder',backupsync:'refresh',backupdisconnect:'link',backupdownload:'download',backupjson:'file',backupimport:'upload',backupcheck:'info',histprev:'left',histnext:'right',histprint:'print',historyexport:'download',historyclear:'trash',autostart:'play',autostop:'stop',modelsav:'save',profilesav:'save',rulesav:'save',rulesuggest:'list',configexport:'download',configimport:'upload',diagnose:'info',pause:'pause',stop:'stop',reviewcancel:'x',reviewconfirm:'unlock'};
-  for(const [id,name] of Object.entries(staticIcons))iconLabel($(id),name);
-  for(const [id,name] of Object.entries({theme:'moon',toggle:'minus'})){const el=$(id);el.classList.add('be-icon-control');el.replaceChildren(uiIcon(name));}
-  for(const [selector,name] of [['#work .section h3','filter'],['#history h3','history'],['#dashboard h3','chart'],['#settings h3','settings'],['#autobar strong','clock']]){const el=shadow.querySelector(selector);if(el)iconLabel(el,name);}
-  const deadlineHeading=$('date').closest('.section').querySelector('h3');iconLabel(deadlineHeading,'calendar');
-  for(const [id,name] of [['backupsection','folder'],['backuphelp','info'],['autoconfig','clock'],['responsedetails','edit'],['listdetails','list']]){const el=$(id).querySelector('summary');iconLabel(el,name);if(el.closest('.advanced'))el.classList.add('be-flex-summary');}
-  const advancedSummary=$('advanced').querySelector('summary');advancedSummary.classList.add('be-flex-summary');advancedSummary.prepend(uiIcon('filter'));
-  $('review').querySelector('.review-icon').replaceChildren(uiIcon('check'));
-  for(const [id,label] of Object.entries({search:'Pesquisar solicitações',historysearch:'Pesquisar no histórico',scope:'Escopo da exportação',format:'Formato da lista',histstatus:'Filtrar situação',histcategory:'Filtrar motivo',histperiod:'Filtrar período',historyformat:'Formato do histórico',dashperiod:'Período dos indicadores',modelname:'Nome do modelo',modeltext:'Resposta do modelo',profilename:'Nome do perfil de filtros',rulefield:'Campo da regra',rulevalue:'Texto da regra',ruledays:'Dias sugeridos pela regra'}))$(id).setAttribute('aria-label',label);
-  // Keep the quick action above optional filters; the deadline is repeated here for review.
-  $('work').querySelector('.stats').after($('workactions'));
-  const storageKey='bobbyeduc.reabertura.v2.history', prefsKey='bobbyeduc.reabertura.v2.prefs';
-  function readStore(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback;}catch{return fallback;}}
-  let history=readStore(storageKey,[]); if(!Array.isArray(history))history=[];
-  let prefs=readStore(prefsKey,{}); if(!prefs||typeof prefs!=='object')prefs={};
-  const suiteKey='bobbyeduc.reabertura.v3.settings', jobKey='bobbyeduc.reabertura.v3.job';
-  const defaults={autoload:true,skipconfirmation:false,autoevery:5,autounit:'minutes',monitor:false,monitorinterval:5,sound:false,defaultdays:2,weekend:false,blankreason:false,recurrence:true,seconds:30,themechoice:'auto',compact:false,panelwidth:570,models:[],profiles:[],rules:[],extraformats:[]};
-  function validSettings(v){const o={...defaults};if(!v||typeof v!=='object')return o;if(['seconds','minutes','hours'].includes(v.autounit)&&validAutoInterval(v.autoevery,v.autounit)){o.autoevery=v.autoevery;o.autounit=v.autounit;}for(const k of ['autoload','skipconfirmation','monitor','sound','weekend','blankreason','recurrence','compact'])if(typeof v[k]==='boolean')o[k]=v[k];for(const [k,min,max] of [['monitorinterval',1,60],['defaultdays',0,30],['seconds',1,600],['panelwidth',400,850]])if(Number.isInteger(v[k])&&v[k]>=min&&v[k]<=max)o[k]=v[k];if(['auto','light','dark'].includes(v.themechoice))o.themechoice=v.themechoice; o.models=Array.isArray(v.models)?v.models.filter(x=>x&&typeof x.name==='string'&&typeof x.text==='string').slice(0,100).map(x=>({name:x.name.slice(0,100),text:x.text.slice(0,4000)})):[];o.profiles=Array.isArray(v.profiles)?v.profiles.filter(x=>x&&typeof x.name==='string'&&Array.isArray(x.filters)&&x.filters.length===5&&x.filters.every(f=>f===null||(Array.isArray(f)&&f.every(y=>typeof y==='string')))).slice(0,100).map(x=>({name:x.name.slice(0,100),filters:x.filters,search:typeof x.search==='string'?x.search.slice(0,500):''})):[];o.rules=Array.isArray(v.rules)?v.rules.filter(x=>x&&Number.isInteger(x.field)&&x.field>=0&&x.field<=5&&typeof x.value==='string'&&x.value.trim()&&Number.isInteger(x.days)&&x.days>=0&&x.days<=30).slice(0,100).map(x=>({field:x.field,value:x.value.slice(0,200),days:x.days})):[];o.extraformats=Array.isArray(v.extraformats)?[...new Set(v.extraformats.filter(x=>['xlsx','csv','txt','md','json','html'].includes(x)))]:[];return o;}
-  let suite=validSettings(readStore(suiteKey,{themechoice:typeof prefs.dark==='boolean'?(prefs.dark?'dark':'light'):'auto'}));
-  function saveSuite(){try{localStorage.setItem(suiteKey,JSON.stringify(suite));}catch{log('Não foi possível salvar ajustes.');}}
-  function defaultDate(){const d=localDate(suite.defaultdays);if(!suite.weekend)return d;const x=new Date(d+'T12:00:00');return localDate(suite.defaultdays+(x.getDay()===6?2:x.getDay()===0?1:0));}
-  let autoDate=true, dateDay=localDate(); $('date').min=dateDay; $('date').value=defaultDate();
-  let paused=false, loadedOnce=false, lastMonitor=0, job=null, historyPage=0, exclusive=false;
-  $('response').value=typeof prefs.response==='string'?prefs.response:'Reaberto até dia {data}.';
-  $('panel').classList.toggle('dark',suite.themechoice==='dark'||(suite.themechoice==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches)); if(['','0','1','2','3','4'].includes(prefs.group))$('group').value=prefs.group;
-  function savePrefs(){try{localStorage.setItem(prefsKey,JSON.stringify({response:$('response').value,dark:$('panel').classList.contains('dark'),group:$('group').value}));}catch{log('Não foi possível salvar preferências.');}}
-  function storeHistory(){localStorage.setItem(storageKey,JSON.stringify(history));scheduleBackup();}
-  let snapshot=[], selected=new Set(), year='', running=false, stopping=false, locked=true, operation='';
-  const autoKey='bobbyeduc.reabertura.v3.auto', autoSessionKey='bobbyeduc.reabertura.v3.auto.token';
-  let autoToken='', autoMessage='', reloadIssued=false, reloadBoot=performance.getEntriesByType?.('navigation')?.[0]?.type==='reload';
-  try{if(reloadBoot)autoToken=sessionStorage.getItem(autoSessionKey)||'';else sessionStorage.removeItem(autoSessionKey);}catch{}
-  const labels=['Professor','Escola','Turma','Disciplina','Período'];
-  const filters=labels.map(()=>new Set());
-  const filterValues=i=>new Map(snapshot.map(r=>[norm(r.cells[i]),r.cells[i]]));
-  function resetFilters(){filters.forEach((s,i)=>{s.clear();for(const k of filterValues(i).keys())s.add(k);});}
-  const match=(r)=>filters.every((s,i)=>s.has(norm(r.cells[i]))) && norm($('search').value).split(' ').filter(Boolean).every(q=>norm([...r.cells,r.reason??'',r.id??''].join(' ')).includes(q));
-  const filtered=()=>snapshot.filter(match); const queue=()=>filtered().filter(r=>selected.has(r.key));
-  const make=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
-  function log(message,reset=false){const el=$('log');el.textContent=(reset?'':el.textContent+'\n')+message;el.scrollTop=el.scrollHeight;}
-  function progress(n,total){const pct=total?100*n/total:0;$('progress').style.width=pct+'%';$('progressbar').setAttribute('aria-valuenow',String(Math.round(pct)));$('progressbar').setAttribute('aria-valuetext',`${n} de ${total}`);}
-  function update(){$('launchTitle').textContent=running?(paused?'BobbyEduc · Pausado':'BobbyEduc · Executando…'):'BobbyEduc Suite'+(snapshot.length?' · '+snapshot.length:'');const f=filtered(),q=queue();$('total').textContent=snapshot.length;$('matched').textContent=f.length;$('chosen').textContent=q.length;$('count').textContent=`${q.length} de ${f.length} filtrada(s) selecionada(s) · ${selected.size-q.length} selecionada(s) fora dos filtros (não serão processadas)${year?' · Ano '+year:''}`;
-    const active=filters.filter((s,i)=>[...filterValues(i).keys()].some(k=>!s.has(k))).length;$('filtercount').textContent=active?`${active} ativo(s)`:'Todos';
-    $('datenote').textContent=autoDate?'Automático · hoje + '+suite.defaultdays+' dias corridos'+(suite.weekend?' · ajuste de fim de semana':''):'Data personalizada nesta sessão';all('[data-days]',shadow).forEach(b=>b.setAttribute('aria-pressed',String($('date').value===localDate(+b.dataset.days))));
-    $('actiondate').textContent='Data limite: '+($('date').value?brDate($('date').value):'não definida');$('responsepreview').textContent='Resposta: '+(expandTemplate($('response').value,$('date').value,queue()[0])||'(sem resposta)');iconLabel($('start'),'unlock',q.length?`Reabrir ${q.length} diário${q.length===1?'':'s'}`:'Reabrir diários');
-    const actionHint=$('actionhint'), canAct=!running&&!locked&&q.length>0;
-    actionHint.className=canAct?'warning':'hint';
-    actionHint.textContent=running?(operation==='scan'?'Carregando solicitações…':operation==='reasons'?'Lendo motivos, sem salvar…':'Processando reaberturas…'):locked?(loadedOnce?'Recarregue a lista antes de continuar.':'Carregue as solicitações para começar.'):!snapshot.length?'Nenhuma solicitação pendente na lista carregada.':!f.length?'Nenhuma solicitação corresponde aos filtros.':!q.length?'Selecione pelo menos uma solicitação visível.':(suite.skipconfirmation?'Modo direto ativo: Reabrir e Testar 1 iniciam alterações reais sem popup (fila anterior exige revisão). Somente selecionadas visíveis.':'Somente as selecionadas visíveis serão processadas. Testar 1 realiza uma reabertura real.');
-    $('processcontrols').hidden=!running||operation==='scan';
-    $('pause').hidden=!running||operation!=='batch';$('pause').disabled=!running||operation!=='batch'||stopping;iconLabel($('pause'),paused?'play':'pause',paused?'Continuar':'Pausar');
-    $('stop').hidden=!running||!['batch','reasons'].includes(operation);
-    all('button,input,select,textarea', $('work')).forEach(el=>el.disabled=running); $('test').disabled=$('start').disabled=running||locked||!q.length; $('reasons').disabled=running||locked||!f.length; $('export').disabled=running||!snapshot.length; $('stop').disabled=!running||!['batch','reasons'].includes(operation)||stopping; $('historyclear').disabled=running||exclusive;all('button,input,select,textarea',$('settings')).forEach(e=>e.disabled=running); $('historyexport').disabled=running||!history.length; backupControls();autoUI();
+}
+// Carregado do IndexedDB na inicialização (03b-history-store.js).
+let history = [];
+let prefs = readStore(prefsKey, {});
+if (!prefs || typeof prefs !== 'object') prefs = {};
+const suiteKey = 'bobbyeduc.reabertura.v3.settings',
+  jobKey = 'bobbyeduc.reabertura.v3.job';
+let suite = validSettings(
+  readStore(suiteKey, {
+    themechoice: typeof prefs.dark === 'boolean' ? (prefs.dark ? 'dark' : 'light') : 'auto',
+  }),
+);
+function saveSuite() {
+  try {
+    localStorage.setItem(suiteKey, JSON.stringify(suite));
+  } catch {
+    log('Não foi possível salvar ajustes.');
   }
-  function renderFilters(){const holder=$('filters');const opened=all('details',holder).map(d=>d.open);holder.replaceChildren();labels.forEach((label,i)=>{const d=make('details'),sum=make('summary',label),s=make('input'),choices=make('div',undefined,'choices'),actions=make('div',undefined,'filter-actions'),mark=make('button','Marcar todos'),unmark=make('button','Desmarcar todos');d.open=!!opened[i];s.type='search';s.placeholder='Buscar '+label.toLowerCase();s.setAttribute('aria-label',s.placeholder);iconLabel(mark,'check');iconLabel(unmark,'square');actions.append(mark,unmark);d.append(sum,s,actions,choices);holder.append(d);
-    const ordered=[...filterValues(i)].sort((a,b)=>a[1].localeCompare(b[1],'pt-BR',{numeric:true}));
-    function count(){const n=ordered.filter(([k])=>filters[i].has(k)).length;sum.textContent=`${label} · ${n===ordered.length?'Todos':n+'/'+ordered.length}`;}
-    function paint(){count();choices.replaceChildren();for(const [key,name] of ordered){if(!norm(name).includes(norm(s.value)))continue;const l=make('label',undefined,'choice'),c=make('input');c.type='checkbox';c.checked=filters[i].has(key);c.disabled=running;c.onchange=()=>{c.checked?filters[i].add(key):filters[i].delete(key);count();render();};l.append(c,make('span',name));choices.append(l);}}s.oninput=paint;mark.onclick=()=>{ordered.forEach(([k])=>filters[i].add(k));paint();render();};unmark.onclick=()=>{filters[i].clear();paint();render();};paint();});}
-  function render(){const holder=$('items');holder.replaceChildren();let rows=filtered();const g=$('group').value;if(g!=='')rows=rows.slice().sort((a,b)=>a.cells[+g].localeCompare(b.cells[+g],'pt-BR',{numeric:true}));let last=null;
-    for(const r of rows){if(g!==''&&r.cells[+g]!==last){last=r.cells[+g];holder.append(make('div',last,'group'));}const l=make('label',undefined,'item'),c=make('input');c.type='checkbox';c.checked=selected.has(r.key);c.onchange=()=>{c.checked?selected.add(r.key):selected.delete(r.key);update();};const detail=make('span');detail.append(make('b',r.cells[0]+(suite.recurrence&&repeatCount(r)?' · '+repeatCount(r)+' anterior(es)':'')),make('small',`${r.cells[1]} · ${r.cells[2]} · ${r.cells[3]} · Período ${r.cells[4]}`),make('span',r.reason===undefined?'Motivo: ainda não lido':'Motivo: '+(r.reason||'(vazio)'),'reason'));l.append(c,detail);holder.append(l);}
-    if(!rows.length)holder.append(make('div','Nenhuma solicitação correspondente.','item'));update();}
-  async function openList(){if(formFields()||successAlert())throw Error('Feche o formulário ou aviso atual antes de carregar.');if(listTable())return listTable();const link=unique(all('a').filter(el=>usable(el)&&/^ver solicitacoes(?:\s*\d+)?$/.test(norm(txt(el)))),'Ver solicitações');if(!link)throw Error('Abra a lista manualmente.');link.click();return waitFor(listTable,'abertura da lista');}
-  function checkYear(table){if(year&&currentYear(table)!==year)throw Error('Ano exibido mudou ou não pôde ser confirmado.');}
-  function freshRow(r){if(formFields()||successAlert())throw Error('Existe um formulário/aviso aberto.');const t=listTable();if(!t)throw Error('A lista não está visível.');checkYear(t);const fresh=scan(t).find(v=>v.key===r.key);if(!fresh)throw Error('Solicitação não está mais na lista.');return fresh;}
-  async function openRow(r){freshRow(r).action.click();const f=await waitFor(formFields,'formulário da solicitação');if(r.id&&r.id!==f.suffix)throw Error('ID mudou desde a leitura do motivo. Recarregue a lista.');const m=document.getElementById('text_solicitacao'+f.suffix);if(!m||!f.root.contains(m)||!visible(m))throw Error('Campo de motivo não encontrado no formulário.');if(r.reason!==undefined&&r.reason!==m.value)throw Error('O motivo mudou desde a leitura. Recarregue e revise antes de autorizar.');r.id=f.suffix;r.reason=m.value;return f;}
-  async function readReasons(){if(running||locked)return;const rows=filtered();operation='reasons';running=true;stopping=false;update();progress(0,rows.length);log('Lendo motivos sem salvar…',true);let n=0;try{for(const r of rows){if(stopping)break;if(r.reason===undefined){const f=await openRow(r);const close=button(f.root,'Fechar');if(!close)throw Error('Botão Fechar não encontrado. Feche manualmente.');close.click();await waitFor(()=>!formFields()&&listTable(),'fechamento do formulário');freshRow(r);}n++;progress(n,rows.length);render();log(`${n}/${rows.length}: ${r.cells[0]}`);await sleep(300);}log(`${n}/${rows.length} motivo(s) lido(s). Nenhum diário foi salvo nesta operação.`);}catch(e){locked=true;log('Leitura interrompida: '+e.message+' Feche avisos/formulários e recarregue. Nenhum clique em Salvar foi feito.');}finally{running=false;stopping=false;operation='';render();}}
-  $('scan').onclick=async()=>{if(running)return;loadedOnce=true;paused=false;monitorVisible.last='';operation='scan';running=true;stopping=false;locked=true;snapshot=[];selected.clear();filters.forEach(s=>s.clear());$('search').value='';renderFilters();render();try{const t=await openList();snapshot=scan(t);year=currentYear(t);resetFilters();snapshot.forEach(r=>selected.add(r.key));locked=false;log(snapshot.length?`${snapshot.length} solicitação(ões) carregada(s) e selecionada(s). Desmarque as que não desejar reabrir.`:'Nenhuma solicitação pendente na lista carregada. Recarregue quando houver novas solicitações.',true);}catch(e){loadedOnce=false;log('ERRO: '+e.message,true);}finally{running=false;operation='';renderFilters();render();progress(0,0);renderResume();}};
-  $('search').oninput=render;$('group').onchange=()=>{savePrefs();render();};$('clearfilters').onclick=()=>{resetFilters();$('search').value='';renderFilters();render();};$('all').onclick=()=>{filtered().forEach(r=>selected.add(r.key));render();};$('none').onclick=()=>{selected.clear();render();};$('reasons').onclick=readReasons;
-  function fitViewport(){
-    const vv=window.visualViewport, vw=Math.max(1,vv?.width||document.documentElement.clientWidth||innerWidth), vh=Math.max(1,vv?.height||innerHeight), left=vv?.offsetLeft||0, top=vv?.offsetTop||0;
-    const narrow=vw<=700, short=vh<=480, gap=narrow||short?8:16, topGap=narrow||short||vh<650?gap:85, expanded=!$('panel').hidden;
-    host.toggleAttribute('data-be-narrow',narrow);host.toggleAttribute('data-be-smallpanel',Math.min(narrow?vw:suite.panelwidth,vw-2*gap)<450);host.toggleAttribute('data-be-xs',Math.min(narrow?vw:suite.panelwidth,vw-2*gap)<360);host.toggleAttribute('data-be-short',short);host.toggleAttribute('data-be-tiny',vh<260);
-    for(const [key,value] of Object.entries({'--be-vw':vw,'--be-vh':vh,'--be-left':left,'--be-top-offset':top,'--be-gap':gap,'--be-top-gap':topGap,'--be-target':expanded?(narrow?vw:suite.panelwidth):215}))host.style.setProperty(key,value+'px');
-    host.style.setProperty('--be-width','min(var(--be-target),max(1px,calc(var(--be-vw) - 2 * var(--be-gap) - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px))))');
-    host.style.setProperty('--be-available-height','max(1px,calc(var(--be-vh) - var(--be-top-gap) - var(--be-gap) - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)))');
-    host.style.width='var(--be-width)';host.style.maxWidth='none';host.style.left='calc(var(--be-left) + var(--be-vw) - var(--be-gap) - env(safe-area-inset-right,0px) - var(--be-width))';host.style.top='calc(var(--be-top-offset) + var(--be-top-gap) + env(safe-area-inset-top,0px))';
+}
+function defaultDate() {
+  const d = localDate(suite.defaultdays);
+  if (!suite.weekend) return d;
+  const x = new Date(d + 'T12:00:00');
+  return localDate(suite.defaultdays + (x.getDay() === 6 ? 2 : x.getDay() === 0 ? 1 : 0));
+}
+let autoDate = true,
+  dateDay = localDate();
+$('date').min = dateDay;
+$('date').value = defaultDate();
+let paused = false,
+  loadedOnce = false,
+  lastMonitor = 0,
+  job = null,
+  historyPage = 0,
+  exclusive = false;
+$('response').value = typeof prefs.response === 'string' ? prefs.response : 'Reaberto até dia {data}.';
+$('panel').classList.toggle(
+  'dark',
+  suite.themechoice === 'dark' ||
+    (suite.themechoice === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches),
+);
+if (['', '0', '1', '2', '3', '4'].includes(prefs.group)) $('group').value = prefs.group;
+function savePrefs() {
+  try {
+    localStorage.setItem(
+      prefsKey,
+      JSON.stringify({
+        response: $('response').value,
+        dark: $('panel').classList.contains('dark'),
+        group: $('group').value,
+      }),
+    );
+  } catch {
+    log('Não foi possível salvar preferências.');
   }
-  let viewportFrame=0;
-  function scheduleViewport(){if(viewportFrame)return;viewportFrame=requestAnimationFrame(()=>{viewportFrame=0;fitViewport();});}
-  window.addEventListener('resize',scheduleViewport,{passive:true});window.addEventListener('orientationchange',scheduleViewport,{passive:true});window.visualViewport?.addEventListener('resize',scheduleViewport,{passive:true});window.visualViewport?.addEventListener('scroll',scheduleViewport,{passive:true});
-  function setExpanded(expanded){
-    $('panel').hidden=!expanded;$('launcher').hidden=expanded;fitViewport();
-    $('launcher').setAttribute('aria-expanded',String(expanded));
-    (expanded?$('toggle'):$('launcher')).focus({preventScroll:true});
-  }
-  $('launcher').onclick=()=>{setExpanded(true);if(!readAuto()&&!loadedOnce&&suite.autoload&&!running&&!exclusive)$('scan').click();};$('toggle').onclick=()=>setExpanded(false);$('theme').onclick=()=>{suite.themechoice=$('panel').classList.contains('dark')?'light':'dark';$('themechoice').value=suite.themechoice;applyAppearance();saveSuite();savePrefs();};$('pause').onclick=()=>{if(!running||operation!=='batch'||stopping)return;paused=!paused;update();log(paused?'Pausa após a solicitação atual.':'Continuando.');};$('stop').onclick=()=>{if(!running||!['batch','reasons'].includes(operation)||stopping)return;if(readAuto())stopAuto('Automação desativada pelo operador.');stopping=true;update();log('Parada solicitada.');};
-  function refreshDate(){const today=localDate();if(today!==dateDay){dateDay=today;$('date').min=today;if(autoDate)$('date').value=defaultDate();update();}}
-  setInterval(()=>{if(!running&&!$('review').open)refreshDate();},30000);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!running&&!$('review').open)refreshDate();});
-  $('date').onchange=()=>{autoDate=false;update();};$('response').oninput=()=>{savePrefs();update();};all('[data-days]',shadow).forEach(b=>b.onclick=()=>{refreshDate();autoDate=Number(b.dataset.days)===suite.defaultdays&&!suite.weekend;$('date').value=localDate(Number(b.dataset.days));update();});
-  function review(rows,date,template,test){const dialog=$('review');$('reviewtitle').textContent=test?'Confirmar teste real':'Confirmar reabertura';$('reviewsubtitle').textContent=test?'Um diário será reaberto de verdade.':'Revise os dados antes de iniciar o lote.';$('reviewcount').textContent=rows.length;$('reviewdate').textContent=brDate(date);$('reviewyear').textContent=year||'Não identificado';$('reviewresponse').textContent=expandTemplate(template,date,rows[0])+(rows.length>1&&/\{(?:professor|escola|turma|disciplina|periodo|motivo|id)\}/.test(template)?' · Exemplo do primeiro diário; confira os detalhes.':'')||'(sem resposta)';iconLabel($('reviewconfirm'),'unlock',test?'Reabrir 1 diário':`Reabrir ${rows.length} diário(s)`);const schools=new Set(rows.map(r=>norm(r.cells[1]))),teachers=new Set(rows.map(r=>norm(r.cells[0])));$('reviewscope').textContent=`${schools.size} escola(s) · ${teachers.size} professor(es) · ${rows.filter(r=>r.reason!==undefined).length} motivo(s) já lido(s)`;iconLabel($('reviewdetailtitle'),'list',`Conferir ${rows.length} solicitação(ões)`);$('reviewdetails').open=false;$('reviewsearch').value='';const holder=$('reviewitems');const sorted=rows.slice().sort((a,b)=>a.cells[1].localeCompare(b.cells[1],'pt-BR')||a.cells[0].localeCompare(b.cells[0],'pt-BR'));function paintReview(){holder.replaceChildren();const terms=norm($('reviewsearch').value).split(' ').filter(Boolean);const matches=sorted.filter(r=>terms.every(t=>norm([...r.cells,r.reason??'',r.id??''].join(' ')).includes(t)));$('reviewmatches').textContent=`${matches.length} de ${rows.length} · a busca não altera o lote`;let last=null;for(const r of matches){if(last!==r.cells[1]){last=r.cells[1];holder.append(make('div',last,'group'));}const e=make('div',undefined,'item');e.append(make('b',r.cells[0]),make('small',r.cells[2]),make('span',`${r.cells[3]} · Período ${r.cells[4]}`),make('span',r.reason===undefined?'Motivo: ainda não lido':'Motivo: '+(r.reason||'(vazio)'),'reason'),make('small','Resposta: '+expandTemplate(template,date,r)));if(suite.recurrence&&repeatCount(r))e.append(make('small',repeatCount(r)+' reabertura(s) anterior(es) com os mesmos campos.','warning'));holder.append(e);}if(!matches.length)holder.append(make('div','Nenhum resultado.','item'));holder.scrollTop=0;}$('reviewsearch').oninput=paintReview;paintReview();return new Promise((resolve,reject)=>{let accepted=false;const done=()=>{dialog.removeEventListener('close',done);resolve(accepted);};dialog.addEventListener('close',done);$('reviewcancel').onclick=()=>dialog.close();$('reviewconfirm').onclick=()=>{accepted=true;dialog.close();};try{dialog.showModal();$('reviewcancel').focus();}catch(e){dialog.removeEventListener('close',done);reject(e);}});}
-
-  function record(r,status,date='',response=''){return {timestamp:new Date().toISOString(),year,id:r.id??'',professor:r.cells[0],escola:r.cells[1],turma:r.cells[2],disciplina:r.cells[3],periodo:r.cells[4],motivo:r.reason??null,categoria:r.reason===undefined?'Não lido':reasonCategory(r.reason),resposta:response,dataLimite:date,status};}
-  async function processOne(r,date,template,automatic=false){if(stopping)return false;const f=await openRow(r);if(automatic&&!readAuto())throw Error('Automação desativada antes do salvamento.');if(automatic&&history.some(h=>h.id===r.id&&h.year===year&&h.status==='Reabertura confirmada'))throw Error('Este ID já foi confirmado anteriormente. Revise manualmente.');if(suite.blankreason&&!r.reason.trim())throw Error('Motivo vazio: revisão manual necessária. Nenhum salvamento desta solicitação.');if(history.some(h=>h.id===r.id&&h.year===year&&h.status==='Resultado pendente de confirmação'))throw Error('Existe uma tentativa anterior sem confirmação para este ID. Confira manualmente antes de salvar.');const option=unique([...f.situation.options].filter(o=>norm(o.textContent)==='reabrir diario'&&!o.disabled),'Reabrir diário');if(!option)throw Error('Opção Reabrir diário não encontrada.');setField(f.situation,option.value);await waitFor(()=>usable(f.date)&&!f.date.readOnly,'data habilitada',5000);const response=expandTemplate(template,date,r);if(/\{(?:data|hoje|professor|escola|turma|disciplina|periodo|motivo|id|ano|dias)\}/.test(response))throw Error('Variável de resposta não resolvida. Confira o modelo.');setField(f.date,date);setField(f.response,response);await sleep(200);const latest=formFields();if(!latest||latest.suffix!==f.suffix||latest.date.value!==date||latest.response.value!==response||latest.situation.value!==option.value||norm(latest.situation.selectedOptions[0]?.textContent)!=='reabrir diario'||!latest.date.checkValidity())throw Error('Campos não conferem antes de salvar.');if(stopping||(automatic&&!readAuto())){locked=true;log('Parado antes de salvar. Feche o formulário manualmente.');return false;}
-    const entry=record(r,'Resultado pendente de confirmação',date,response);history.unshift(entry);try{storeHistory();}catch(e){history.shift();throw Error('Não foi possível gravar histórico local. Nenhum clique em Salvar foi feito nesta solicitação.');}
-    latest.save.click();const success=await waitFor(successAlert,'mensagem Solicitação atendida com sucesso',25000);success.ok.click();await waitFor(()=>!visible(success.root)&&!formFields(),'fechamento da confirmação');await waitFor(()=>{const t=listTable();if(!t)return false;checkYear(t);return !scan(t).some(x=>x.key===r.key);},'remoção da solicitação da lista',20000);entry.status='Reabertura confirmada';entry.confirmadoEm=new Date().toISOString();storeHistory();return true;}
-  async function runCore(test,automatic=false){if(running||locked||$('review').open)return;if(backupBusy){log('Aguarde a configuração ou restauração do backup.');return;}refreshDate();const date=$('date').value,template=$('response').value;if(!date||date<localDate()||!$('date').checkValidity()){log('Escolha uma data válida, igual ou posterior a hoje.');return;}const rows=queue().slice(0,test?1:undefined);if(!rows.length)return;const previousJob=readStore(jobKey,null);if(automatic&&previousJob?.remaining?.length)throw Error('Fila anterior exige revisão manual.');if(previousJob?.remaining?.length&&!confirm('Há uma fila anterior não concluída. Este novo lote substituirá a fila local (não o histórico). Continuar?'))return;const requiresReview=!automatic&&(!suite.skipconfirmation||!!previousJob?.remaining?.length);try{if(requiresReview&&!await review(rows,date,template,test))return;}catch(e){log('Não foi possível abrir a confirmação: '+e.message);return;}if(date<localDate()||(autoDate&&date!==defaultDate())){refreshDate();log('A data mudou durante a confirmação. Revise e confirme novamente.');return;}
-    const initialHistoryCount=history.length;job={year,date,template,rows:rows.map(r=>({key:r.key,cells:r.cells})),remaining:rows.map(r=>r.key),created:new Date().toISOString()};try{saveJob();}catch(e){log('Fila não pôde ser gravada: '+e.message);return;}operation='batch';running=true;stopping=false;paused=false;update();progress(0,rows.length);let n=0;log(automatic?'Iniciando reabertura automática…':requiresReview?'Iniciando reabertura…':'Iniciando reabertura em modo direto…',true);try{for(const r of rows){while(paused&&!stopping)await sleep(200);if(stopping)break;log('Abrindo: '+r.cells[0]+' | '+r.cells[3]);if(!await processOne(r,date,template,automatic))break;n++;job.remaining=job.remaining.filter(k=>k!==r.key);saveJob();selected.delete(r.key);snapshot=snapshot.filter(x=>x.key!==r.key);progress(n,rows.length);render();log(`${n}/${rows.length} confirmado(s).`);await sleep(650);}log(`${n} de ${rows.length} confirmado(s). ${stopping?'Interrompido.':'Concluído.'}`);}catch(e){locked=true;log(`INTERROMPIDO: ${e.message}\n${n} confirmado(s). Confira o sistema e o histórico antes de recarregar. Não haverá nova tentativa automática.`);}finally{running=false;stopping=false;paused=false;operation='';if(job&&!job.remaining.length){try{localStorage.removeItem(jobKey);job=null;}catch{}}renderFilters();render();renderHistory();renderResume();if(history.length>initialHistoryCount){finishBackup();for(const f of suite.extraformats)if(f!==$('backupformat').value||(!backupHandle&&!$('backupauto').checked))download(history,f,'backup-completo');}}}
-  $('test').onclick=()=>run(true);$('start').onclick=()=>run(false);
-  const columns=[['timestamp','Registro (ISO)'],['year','Ano'],['id','ID da solicitação'],['professor','Professor'],['escola','Escola'],['turma','Turma'],['disciplina','Disciplina'],['periodo','Período'],['motivo','Motivo original'],['resposta','Resposta'],['dataLimite','Data limite'],['status','Situação'],['confirmadoEm','Confirmação (ISO)'],['categoria','Categoria sugerida'],['observacao','Observação interna']];
-  const cell=(r,k)=>r[k]===null&&k==='motivo'?'[Não lido]':k==='categoria'&&r.motivo===null?'Não lido':String(k==='categoria'?(r[k]||reasonCategory(r.motivo)):(r[k]??''));
-  const xml=s=>String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
-  // XLSX real: pacote Office Open XML, ZIP sem compressão e sem dependências externas.
-  const enc=new TextEncoder();
-  const crcTable=Uint32Array.from({length:256},(_,n)=>{for(let i=0;i<8;i++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0;});
-  function crc32(bytes){let c=0xffffffff;for(const b of bytes)c=crcTable[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0;}
-  function zip(files){let offset=0,centralSize=0;const parts=[],central=[];for(const [name,content] of Object.entries(files)){const n=enc.encode(name),d=enc.encode(content),crc=crc32(d),h=new Uint8Array(30+n.length),v=new DataView(h.buffer);v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint16(6,0x800,true);v.setUint16(12,33,true);v.setUint32(14,crc,true);v.setUint32(18,d.length,true);v.setUint32(22,d.length,true);v.setUint16(26,n.length,true);h.set(n,30);parts.push(h,d);const ch=new Uint8Array(46+n.length),cv=new DataView(ch.buffer);cv.setUint32(0,0x02014b50,true);cv.setUint16(4,20,true);cv.setUint16(6,20,true);cv.setUint16(8,0x800,true);cv.setUint16(14,33,true);cv.setUint32(16,crc,true);cv.setUint32(20,d.length,true);cv.setUint32(24,d.length,true);cv.setUint16(28,n.length,true);cv.setUint32(42,offset,true);ch.set(n,46);central.push(ch);offset+=h.length+d.length;centralSize+=ch.length;}const end=new Uint8Array(22),ev=new DataView(end.buffer);ev.setUint32(0,0x06054b50,true);ev.setUint16(8,central.length,true);ev.setUint16(10,central.length,true);ev.setUint32(12,centralSize,true);ev.setUint32(16,offset,true);return new Blob([...parts,...central,end],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});}
-  function xlsx(data){const rows=[columns.map(c=>c[1]),...data.map(r=>columns.map(c=>cell(r,c[0])))];const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main',rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships',pkg='http://schemas.openxmlformats.org/package/2006/relationships',head='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';const widths=[27,9,17,34,42,25,42,10,55,45,15,33,27,23,45];const sheet=rows.map((r,i)=>`<row r="${i+1}">${r.map((s,j)=>`<c r="${String.fromCharCode(65+j)}${i+1}" t="inlineStr" s="${i===0?1:2}"><is><t xml:space="preserve">${xml(s.slice(0,32767))}</t></is></c>`).join('')}</row>`).join('');return zip({
-  '[Content_Types].xml':head+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
-  '_rels/.rels':head+`<Relationships xmlns="${pkg}"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-  'xl/workbook.xml':head+`<workbook xmlns="${ns}" xmlns:r="${rel}"><sheets><sheet name="Solicitações" sheetId="1" r:id="rId1"/></sheets></workbook>`,
-  'xl/_rels/workbook.xml.rels':head+`<Relationships xmlns="${pkg}"><Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${rel}/styles" Target="styles.xml"/></Relationships>`,
-  'xl/styles.xml':head+`<styleSheet xmlns="${ns}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF23335D"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
-  'xl/worksheets/sheet1.xml':head+`<worksheet xmlns="${ns}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="16"/><cols>${widths.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sheet}</sheetData><autoFilter ref="A1:O${rows.length}"/></worksheet>`});}
-  function reportBlob(data,format,kind){let blob;const header=columns.map(c=>c[1]),rows=data.map(r=>columns.map(c=>cell(r,c[0])));const textBlob=(s,m='text/plain')=>new Blob(['\ufeff',s],{type:m+';charset=utf-8'});if(format==='xlsx')blob=xlsx(data);else if(format==='json')blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});else if(format==='csv'){const safe=s=>{if(/^[\s\u0000-\u001f]*[=+\-@]|^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};blob=textBlob([header,...rows].map(r=>r.map(safe).join(';')).join('\r\n'),'text/csv');}else if(format==='md'){const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\\/g,'\\\\').replace(/\|/g,'\\|').replace(/[\r\n]+/g,'<br>');blob=textBlob('# BobbyEduc — '+kind+'\n\n| '+header.join(' | ')+' |\n| '+header.map(()=> '---').join(' | ')+' |\n'+rows.map(r=>'| '+r.map(esc).join(' | ')+' |').join('\n'));}else if(format==='html'){blob=textBlob('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>BobbyEduc — Relatório</title><style>body{font:14px system-ui;margin:24px;color:#172554}table{border-collapse:collapse}td,th{padding:9px;border:1px solid #ccd5e2;vertical-align:top;white-space:pre-wrap}th{background:#23335d;color:white}tr:nth-child(even){background:#f5f7fb}</style><h1>BobbyEduc — '+xml(kind)+'</h1><table><thead><tr>'+header.map(x=>'<th>'+xml(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+xml(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table></html>','text/html');}else blob=textBlob('BOBBYEDUC — '+kind.toUpperCase()+'\n'+rows.map((r,i)=>'\n'+(i+1)+'.\n'+r.map((v,j)=>header[j]+': '+v).join('\n')).join('\n--------------------\n'));return blob;}
-  function download(data,format,kind){if(!data.length){log('Não há registros para exportar.');return;}const blob=reportBlob(data,format,kind);const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`BobbyEduc-${kind}-${localDate()}-${Date.now()}.${format}`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);log(`${data.length} registro(s) exportado(s) em ${format.toUpperCase()}.`);}
-  function historyFiltered(){const terms=norm($('historysearch').value).split(' ').filter(Boolean);return history.filter(r=>{const hay=norm([...Object.values(r),reasonCategory(r.motivo)].join(' '));return terms.every(t=>hay.includes(t))&&(!$('histstatus').value||r.status===$('histstatus').value)&&inPeriod(r,$('histperiod').value)&&(!$('histcategory').value||reasonCategory(r.motivo)===$('histcategory').value);});}
-  function renderHistory(){const rows=historyFiltered();$('historycount').textContent=`${rows.length} de ${history.length} operações · ${history.filter(r=>r.status==='Reabertura confirmada').length} confirmadas`;$('historyitems').replaceChildren();const pages=Math.max(1,Math.ceil(rows.length/50));historyPage=Math.min(historyPage,pages-1);$('histpage').textContent=`${historyPage+1}/${pages}`;$('histprev').disabled=historyPage===0;$('histnext').disabled=historyPage>=pages-1;for(const r of rows.slice(historyPage*50,(historyPage+1)*50)){const e=make('div',undefined,'item historyrow');e.append(make('b',r.professor+' · '+r.status),make('small',`${r.escola} · ${r.turma} · ${r.disciplina} · P${r.periodo} · ID ${r.id}`),make('small',`${new Date(r.timestamp).toLocaleString('pt-BR')} · Limite: ${brDate(r.dataLimite||'')}`),make('span','Motivo: '+(r.motivo??'[Não lido]'),'reason'),make('small','Resposta: '+r.resposta),make('small','Categoria sugerida: '+reasonCategory(r.motivo)));if(r.observacao)e.append(make('span','Observação interna: '+r.observacao,'reason'));const note=make('button','Editar observação');iconLabel(note,'edit');note.disabled=running||exclusive;note.onclick=()=>editNote(r);e.append(note);$('historyitems').append(e);}if(!rows.length)$('historyitems').append(make('div','Nenhum registro.','item'));update();}
-  $('historysearch').oninput=()=>{historyPage=0;renderHistory();};$('histstatus').onchange=$('histperiod').onchange=$('histcategory').onchange=()=>{historyPage=0;renderHistory();};$('histprev').onclick=()=>{historyPage--;renderHistory();};$('histnext').onclick=()=>{historyPage++;renderHistory();};$('histprint').onclick=()=>printReport(historyFiltered());$('historyexport').onclick=()=>download(historyFiltered(),$('historyformat').value,'historico');$('historyclear').onclick=()=>{if(backupHandle||backupBusy){alert('Desvincule o arquivo de backup antes de limpar o histórico local. O arquivo externo será preservado.');return;}if(!running&&confirm('Excluir todo o histórico local? Exporte antes.')){const old=history;history=[];try{storeHistory();renderHistory();}catch(e){history=old;log('Falha ao apagar histórico.');}}};$('export').onclick=()=>{const s=$('scope').value,rows=s==='all'?snapshot:s==='selected'?queue():filtered();download(rows.map(r=>record(r,'Pendente (lista carregada)')),$('format').value,'pendentes');};
-  function tab(view){for(const [id,buttonId] of [['work','tabwork'],['history','tabhistory'],['dashboard','tabdashboard'],['settings','tabsettings']]){$(id).hidden=id!==view;$(buttonId).classList.toggle('active',id===view);$(buttonId).setAttribute('aria-pressed',String(id===view));}$('main').scrollTop=0;if(view==='history')renderHistory();if(view==='dashboard')renderDashboard();} $('tabwork').onclick=()=>tab('work');$('tabhistory').onclick=()=>tab('history');$('tabdashboard').onclick=()=>tab('dashboard');$('tabsettings').onclick=()=>tab('settings');
-  // Backup: handle persistido no IndexedDB; relatórios gerados a partir do histórico completo.
-  const backupKey='bobbyeduc.reabertura.v2.backupPrefs';
-  const backupFormats={xlsx:'Excel',csv:'CSV',txt:'TXT',md:'Markdown',json:'JSON',html:'HTML'};
-  let directSupported=typeof window.showDirectoryPicker==='function';
-  let backupPrefs=readStore(backupKey,{});if(!backupPrefs||typeof backupPrefs!=='object')backupPrefs={};
-  $('backupformat').value=Object.hasOwn(backupFormats,backupPrefs.format)?backupPrefs.format:'xlsx';
-  $('backupauto').checked=!!backupPrefs.auto;
-  let backupHandle=null,backupBusy=true,backupWriting=false,backupDirty=false,backupReady=false,backupNeedsPermission=false,backupPermissionState='unknown';
-  let backupQueue=Promise.resolve();
-  const backupStatus=m=>{$('backupstatus').textContent=m;};
-  function browserFamily(){const ua=navigator.userAgent; if(/Waterfox/i.test(ua))return 'Waterfox';if(/Firefox|Gecko\//i.test(ua)&&!/Chrome|Chromium|Safari/i.test(ua))return 'Firefox / Gecko (pode ser Waterfox)';if(navigator.brave)return 'Brave';if(/Edg\//.test(ua))return 'Edge';if(/OPR\//.test(ua))return 'Opera';if(/Vivaldi/.test(ua))return 'Vivaldi';if(/Chrome|Chromium/.test(ua))return 'Chrome / Chromium';if(/Safari/.test(ua))return 'Safari';return 'Navegador não identificado';}
-  function diagnoseBackup(){directSupported=typeof window.showDirectoryPicker==='function';const family=browserFamily();$('backupbrowser').textContent=family+' · '+(directSupported?'Seletor detectado; a gravação ainda precisa ser autorizada e testada.':'Seletor de pasta indisponível.');$('backupdiagnostic').textContent='Contexto seguro: '+(window.isSecureContext?'sim':'não')+'\nSeletor de pasta: '+(directSupported?'disponível':'indisponível')+'\nHistórico local: '+history.length+' registro(s)\nVínculo: '+(backupHandle?'arquivo vinculado':'nenhum arquivo vinculado')+'\nEste diagnóstico não lê nem escreve arquivos externos.'; if(/Gecko|Waterfox/.test(family))$('helpgecko').open=true;else if(family==='Brave')$('helpbrave').open=true;else if(/Chrom|Edge|Opera|Vivaldi/.test(family))$('helpchromium').open=true;else $('helpfallback').open=true;backupControls();}
-  function backupError(prefix,e){const raw=String(e?.message||e||'Erro desconhecido');let hint='Confira as permissões ou use o download cumulativo.';let help='helpfallback';if(/no such native application|webext\.fsa\.app|native messaging/i.test(raw)){hint='Instale ou verifique o registro do aplicativo auxiliar da extensão File System Access e reinicie o navegador.';help='helpgecko';}else if(/clone|queryPermission.*not a function|createWritable.*not a function/i.test(raw)){hint='O vínculo pode não ser restaurável neste navegador. Use download cumulativo ou desvincule e escolha uma nova pasta.';help='helpgecko';}else if(/NotAllowedError|SecurityError/.test(e?.name||'')){hint='Acesso negado ou bloqueado. Revise a permissão do site, ou use download cumulativo.';}backupStatus(prefix+': '+raw+'. '+hint+' Histórico local preservado.');$('backuphelp').open=true;$(help).open=true;diagnoseBackup();}
-  $('backupcheck').onclick=diagnoseBackup;
-
-  function backupControls(){
-    $('backupchoose').disabled=!!backupHandle||!directSupported||running||backupBusy||backupWriting;
-    $('backupsync').disabled=!backupHandle||running||backupBusy||backupWriting;
-    const needsAuth=backupNeedsPermission||['prompt','denied'].includes(backupPermissionState);iconLabel($('backupsync'),needsAuth?'unlock':'refresh',needsAuth?'Autorizar acesso ao arquivo':'Atualizar arquivo');
-    $('backupdisconnect').disabled=!backupHandle||running||backupBusy||backupWriting;
-    $('backupformat').disabled=!!backupHandle||running||backupBusy;
-    $('backupauto').disabled=!!backupHandle||running||backupBusy;
-    for(const id of ['backupdownload','backupjson','backupimport'])$(id).disabled=running||backupBusy;
-  }
-  function saveBackupPrefs(){try{localStorage.setItem(backupKey,JSON.stringify({format:$('backupformat').value,auto:$('backupauto').checked}));}catch(e){backupStatus('Não foi possível guardar a preferência: '+e.message);}}
-  function backupDB(){return new Promise((res,rej)=>{const req=indexedDB.open('bobbyeduc-reabertura-backup',1);req.onupgradeneeded=()=>req.result.createObjectStore('settings');req.onsuccess=()=>res(req.result);req.onerror=()=>rej(req.error);req.onblocked=()=>rej(Error('Banco de backup bloqueado'));});}
-  async function backupDBAction(mode,action){const db=await backupDB();try{return await new Promise((res,rej)=>{const tx=db.transaction('settings',mode);const req=action(tx.objectStore('settings'));tx.oncomplete=()=>res(req.result);tx.onerror=()=>rej(tx.error);tx.onabort=()=>rej(tx.error||Error('Transação cancelada'));});}finally{db.close();}}
-  function setHandle(h){return backupDBAction('readwrite',s=>h?s.put({handle:h,format:$('backupformat').value},'file'):s.delete('file'));}
-  function getHandle(){return backupDBAction('readonly',s=>s.get('file'));}
-  // Uma única fila de escrita. Se chegar outro registro durante a escrita, regrava com o estado mais recente.
-  function scheduleBackup(){if(!backupReady||!backupHandle)return;backupDirty=true;if(backupWriting)return;backupWriting=true;backupControls();const target=backupHandle;backupQueue=backupQueue.then(async()=>{while(backupDirty&&target===backupHandle){backupDirty=false;try{backupPermissionState=await target.queryPermission({mode:'readwrite'});if(backupPermissionState!=='granted'){backupNeedsPermission=true;backupDirty=true;backupStatus('Arquivo '+target.name+' · autorização necessária. Clique em Autorizar acesso ao arquivo. No Chrome/Brave, escolha Permitir em todas as visitas se disponível. Histórico local preservado.');break;}backupNeedsPermission=false;const blob=reportBlob(history.slice(),$('backupformat').value,'historico');const count=history.length;const w=await target.createWritable();try{await w.write(blob);await w.close();}catch(e){try{await w.abort();}catch{}throw e;}backupStatus(`${target.name} · backup automático ativo · ${count} registro(s) · atualizado às ${new Date().toLocaleString('pt-BR')}`);}catch(e){backupDirty=true;backupNeedsPermission=true;backupError('Backup não atualizado',e);break;}}}).finally(()=>{backupWriting=false;backupControls();});}
-  // Retry pending local writes on returning to the tab, without requesting permission or showing a prompt.
-  function recoverBackup(){if(document.visibilityState==='visible'&&backupReady&&backupHandle&&backupDirty&&!backupBusy&&!backupWriting)scheduleBackup();}
-  window.addEventListener('focus',recoverBackup,{passive:true});document.addEventListener('visibilitychange',recoverBackup);
-  function finishBackup(){if(backupHandle){scheduleBackup();return;}if($('backupauto').checked&&history.length){try{download(history,$('backupformat').value,'backup-completo');backupStatus('Download de cópia cumulativa solicitado. Confira a pasta de downloads.');}catch(e){backupStatus('Falha no download: '+e.message);}}}
-  $('backupformat').onchange=saveBackupPrefs;$('backupauto').onchange=saveBackupPrefs;
-  $('backupchoose').onclick=async()=>{if(backupBusy||running||backupWriting)return;backupBusy=true;backupControls();try{const folder=await window.showDirectoryPicker({mode:'readwrite',id:'bobbyeduc-backup'});const ext=$('backupformat').value;const name=`BobbyEduc-historico-${localDate()}-${crypto.randomUUID().slice(0,12)}.${ext}`;const h=await folder.getFileHandle(name,{create:true});await setHandle(h);backupHandle=h;backupNeedsPermission=false;$('backupauto').checked=false;saveBackupPrefs();backupStatus('Arquivo vinculado: '+h.name);scheduleBackup();}catch(e){if(e.name!=='AbortError')backupError('Não foi possível vincular',e);}finally{backupBusy=false;backupControls();}};
-  $('backupsync').onclick=async()=>{if(!backupHandle||backupBusy||running||backupWriting)return;backupBusy=true;backupControls();try{const target=backupHandle;let p=await target.queryPermission({mode:'readwrite'});if(p!=='granted')p=await target.requestPermission({mode:'readwrite'});backupPermissionState=p;if(p!=='granted'){backupNeedsPermission=true;backupDirty=true;backupStatus('Permissão não concedida. Histórico local preservado.');return;}backupNeedsPermission=false;scheduleBackup();}catch(e){backupError('Não foi possível autorizar',e);}finally{backupBusy=false;backupControls();}};
-  $('backupdisconnect').onclick=async()=>{if(!backupHandle||running||backupBusy||backupWriting)return;backupBusy=true;backupControls();try{await setHandle(null);backupHandle=null;backupDirty=false;backupNeedsPermission=false;backupPermissionState='unknown';backupStatus('Arquivo desvinculado. A cópia existente não foi apagada.');}catch(e){backupStatus('Não foi possível desvincular: '+e.message);}finally{backupBusy=false;backupControls();}};
-  $('backupdownload').onclick=()=>{download(history,$('backupformat').value,'backup-completo');};
-  $('backupjson').onclick=()=>download(history,'json','backup-restauravel');
-  $('backupimport').onclick=()=>{if(!running&&!backupBusy)$('backupfile').click();};
-  function validateImport(raw){if(!Array.isArray(raw))throw Error('O JSON deve conter uma lista de registros.');return raw.map(r=>{if(!r||typeof r!=='object'||Array.isArray(r)||!['timestamp','id','professor','escola','status'].every(k=>typeof r[k]==='string')||!Number.isFinite(Date.parse(r.timestamp)))throw Error('Registro inválido no arquivo.');const clean={};for(const [k] of columns){if(r[k]!==undefined&&r[k]!==null&&typeof r[k]!=='string')throw Error('Campo inválido: '+k);if(r[k]!==undefined)clean[k]=r[k];}return clean;});}
-  $('backupfile').onchange=async()=>{const file=$('backupfile').files[0];$('backupfile').value='';if(!file||running||backupBusy)return;backupBusy=true;backupControls();try{if(file.size>25*1024*1024)throw Error('Arquivo maior que 25 MB.');const rows=validateImport(JSON.parse((await file.text()).replace(/^\uFEFF/,'')));const key=r=>JSON.stringify([r.timestamp,r.id,r.year,r.professor,r.escola,r.turma,r.disciplina,r.periodo]);const map=new Map(history.map(r=>[key(r),r]));let added=0,upgraded=0;for(const r of rows){const k=key(r),old=map.get(k);if(!old){map.set(k,r);added++;}else if(old.status==='Resultado pendente de confirmação'&&r.status==='Reabertura confirmada'){map.set(k,r);upgraded++;}}if(!confirm(`Importar ${added} novo(s) registro(s) e atualizar ${upgraded} confirmação(ões)? Nenhum registro existente será excluído.`))return;const old=history;history=[...map.values()].sort((a,b)=>String(b.timestamp).localeCompare(String(a.timestamp)));try{storeHistory();}catch(e){history=old;throw e;}renderHistory();backupStatus(`Restauração concluída: ${added} novo(s), ${upgraded} atualizado(s).`);}catch(e){backupStatus('Importação não realizada: '+e.message);}finally{backupBusy=false;backupControls();}};
-  async function initBackup(){try{if(directSupported){const saved=await getHandle();if(saved?.handle&&Object.hasOwn(backupFormats,saved.format)){const restored=saved.handle;const parsed=typeof restored.createWritable==='function'?restored:(typeof window.__FILE_SYSTEM_TOOLS__?.parseHandle==='function'?await window.__FILE_SYSTEM_TOOLS__.parseHandle(restored):restored);if(typeof parsed?.createWritable!=='function'||typeof parsed?.queryPermission!=='function')throw Error('Vínculo restaurado sem métodos createWritable/queryPermission (clone incompatível)');backupHandle=parsed;$('backupformat').value=saved.format;$('backupauto').checked=false;if(!history.length){const oldName=backupHandle.name;backupHandle=null;await setHandle(null);backupStatus('Histórico local vazio. Arquivo anterior preservado: '+oldName+'. Restaure um JSON ou vincule nova pasta.');}else backupStatus('Arquivo vinculado: '+backupHandle.name);}else backupStatus('Nenhum arquivo vinculado. Escolha uma pasta ou baixe uma cópia.');}else backupStatus('Este navegador não permite vincular uma pasta. Use cópias automáticas por download ou exportação manual.');}catch(e){backupError('Não foi possível recuperar a configuração',e);}finally{backupBusy=false;backupReady=true;diagnoseBackup();if(backupHandle&&history.length)scheduleBackup();}}
-  // Suite v3: optional management tools, not prerequisites for reopening.
-  function expandTemplate(template,date,r){const [professor,escola,turma,disciplina,periodo]=r?.cells||[];const values={data:brDate(date),hoje:brDate(localDate()),professor,escola,turma,disciplina,periodo,motivo:r?.reason,id:r?.id,ano:year,dias:date?Math.round((Date.parse(date)-Date.parse(localDate()))/86400000):undefined};return template.replace(/\{(data|hoje|professor|escola|turma|disciplina|periodo|motivo|id|ano|dias)\}/g,(m,k)=>values[k]??m);}
-  function sameDiary(h,r){return (!year||h.year===year)&&[h.professor,h.escola,h.turma,h.disciplina,h.periodo].every((v,i)=>norm(v)===norm(r.cells[i]));}
-  function repeatCount(r){return history.filter(h=>h.status==='Reabertura confirmada'&&sameDiary(h,r)).length;}
-  function reasonCategory(m){const v=norm(m);if(!v)return 'Não informado';if(/nota|avaliacao|media|resultado/.test(v))return 'Notas';if(/frequencia|falta|presenca|chamada/.test(v))return 'Frequência';if(/conceito|parecer/.test(v))return 'Conceitos';if(/pendencia|pendente/.test(v))return 'Pendências';return 'Outros';}
-  function editNote(r){if(running||exclusive||backupBusy)return;const value=prompt('Observação interna (não é enviada ao BobbyEduc):',r.observacao||'');if(value===null)return;const old=r.observacao;r.observacao=value.slice(0,4000);try{storeHistory();renderHistory();}catch(e){r.observacao=old;log('Não foi possível salvar observação: '+e.message);}}
-  function inPeriod(r,period){if(period==='all')return true;const d=new Date(r.timestamp);if(!Number.isFinite(+d))return false;const today=new Date();if(period==='month')return d.getFullYear()===today.getFullYear()&&d.getMonth()===today.getMonth();const cutoff=new Date();cutoff.setDate(cutoff.getDate()-6);cutoff.setHours(0,0,0,0);return d>=cutoff&&d<=today;}
-  function renderDashboard(){const rows=history.filter(r=>inPeriod(r,$('dashperiod').value)),ok=rows.filter(r=>r.status==='Reabertura confirmada'),uncertain=rows.filter(r=>r.status==='Resultado pendente de confirmação');const stats=$('dashstats');stats.replaceChildren();const metrics=[['Confirmadas',ok.length],['Professores',new Set(ok.map(r=>norm(r.professor))).size],['Escolas',new Set(ok.map(r=>norm(r.escola))).size],['Na lista',snapshot.length],['Sem confirmação',uncertain.length],['Tempo manual estimado',Math.round(ok.length*suite.seconds/60)+' min']];for(const [label,value] of metrics){const item=make('div');item.append(make('small',label),make('b',String(value)));stats.append(item);}function bars(root,data,label){root.replaceChildren(make('h3',label));const max=Math.max(1,...data.map(x=>x[1]));for(const [name,n] of data){const row=make('div',undefined,'row'),bar=make('div',undefined,'dashbar'),fill=make('i');fill.style.width=100*n/max+'%';bar.append(fill);row.append(make('small',name),make('b',String(n)),bar);root.append(row);}if(!data.length)root.append(make('small','Sem dados no período.'));}function group(key){const m=new Map();for(const r of ok){const k=key(r);m.set(k,(m.get(k)||0)+1);}return [...m];}bars($('dashchart'),group(r=>new Date(r.timestamp).toLocaleDateString('pt-BR')).sort((a,b)=>a[0].split('/').reverse().join('').localeCompare(b[0].split('/').reverse().join(''))).slice(-14),'Últimos dias com registros');bars($('dashrank'),group(r=>r.escola||'Não identificada').sort((a,b)=>b[1]-a[1]).slice(0,8),'Escolas · maiores volumes');bars($('dashteachers'),group(r=>r.professor||'Não identificado').sort((a,b)=>b[1]-a[1]).slice(0,8),'Professores · maiores volumes');bars($('dashreasons'),group(r=>reasonCategory(r.motivo)).sort((a,b)=>b[1]-a[1]),'Categorias de motivo (heurística)');}
-  $('dashperiod').onchange=renderDashboard;
-  function printReport(rows){if(!rows.length){log('Sem registros para imprimir.');return;}const w=window.open('','_blank');if(!w){log('Permita o popup de impressão ou exporte HTML.');return;}try{w.opener=null;const d=w.document;d.title='BobbyEduc — Histórico';const style=d.createElement('style');style.textContent='body{font:12px system-ui;color:#111827;margin:24px}article{break-inside:avoid;border-bottom:1px solid #bbb;padding:10px 0}p{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}h1{font-size:20px}@media print{button{display:none}}';d.head.append(style);const h=d.createElement('h1');h.textContent='BobbyEduc — Histórico ('+rows.length+')';d.body.append(h);const button=d.createElement('button');button.textContent='Imprimir / Salvar como PDF';button.onclick=()=>w.print();d.body.append(button);for(const r of rows){const a=d.createElement('article');for(const [k,label] of columns){const p=d.createElement('p');p.textContent=label+': '+cell(r,k);a.append(p);}d.body.append(a);}}catch(e){w.close();log('Impressão indisponível: '+e.message);}}
-  function saveJob(){localStorage.setItem(jobKey,JSON.stringify(job));}
-  function renderResume(){job=readStore(jobKey,null);const valid=job&&Array.isArray(job.remaining)&&Array.isArray(job.rows)&&job.remaining.length; $('resumearea').hidden=!valid;if(valid)$('resumetext').textContent=`Lote anterior: ${job.remaining.length} restante(s). Confira antes de retomar. Tentativas incertas exigem revisão manual.`;}
-  $('resumedismiss').onclick=()=>{if(running)return;if(confirm('Descartar a fila local? O histórico e os diários não serão alterados.')){localStorage.removeItem(jobKey);renderResume();}};
-  $('resumebtn').onclick=async()=>{if(running)return;const saved=readStore(jobKey,null);if(!saved||!Array.isArray(saved.remaining))return;await $('scan').onclick();if(locked)return;if(!saved.year||saved.year!==year){log('Ano do lote anterior não pôde ser conferido. Retome manualmente.');return;}const remaining=new Set(saved.remaining);selected=new Set(snapshot.filter(r=>remaining.has(r.key)&&!history.some(h=>h.status==='Resultado pendente de confirmação'&&sameDiary(h,r))).map(r=>r.key));if(typeof saved.date==='string'&&saved.date>=localDate()){$('date').value=saved.date;autoDate=false;}if(typeof saved.template==='string')$('response').value=saved.template;render();log('Restantes selecionadas. Confira a data e confirme um novo lote. Registros ausentes e tentativas incertas não foram selecionados.');};
-  async function run(test){if(readAuto()||exclusive||running||$('review').open)return;exclusive=true;try{if(!navigator.locks?.request){log('Este navegador não oferece trava entre abas. Use uma única aba; confirme para continuar.');if(!confirm('Não foi possível verificar outras abas. Confirma que apenas esta aba está executando a automação?'))return;history=readStore(storageKey,history);await runCore(test);return;}await navigator.locks.request('bobbyeduc-reabertura-write',{ifAvailable:true},async lock=>{if(!lock){log('Outra aba está processando um lote.');return;}history=readStore(storageKey,history);await runCore(test);});}catch(e){log('Execução não iniciada: '+e.message);}finally{exclusive=false;update();}}
-  window.addEventListener('storage',e=>{if(!running&&!exclusive&&e.key===storageKey){history=readStore(storageKey,[]);if(!Array.isArray(history))history=[];renderHistory();if(!$('dashboard').hidden)renderDashboard();}if(!running&&!exclusive&&e.key===jobKey)renderResume();});
-  const media=matchMedia('(prefers-color-scheme: dark)');function applyAppearance(){$('panel').classList.toggle('dark',suite.themechoice==='dark'||(suite.themechoice==='auto'&&media.matches));$('panel').classList.toggle('compact',suite.compact);$('theme').replaceChildren(uiIcon($('panel').classList.contains('dark')?'sun':'moon'));fitViewport();}
-  media.addEventListener?.('change',applyAppearance);
-  const boolSettings=['autoload','skipconfirmation','monitor','sound','weekend','blankreason','recurrence','compact'], numericSettings=['monitorinterval','defaultdays','seconds','panelwidth'];
-  function fillSettings(){$('autoevery').value=suite.autoevery;$('autounit').value=suite.autounit;autoIntervalUI();for(const k of boolSettings)$(k).checked=suite[k];for(const k of [...numericSettings,'themechoice'])$(k).value=suite[k];applyAppearance();paintModels();paintProfiles();paintRules();paintExtras();}
-  for(const k of [...boolSettings,...numericSettings,'themechoice'])$(k).onchange=()=>{const prev=suite[k];if(k==='skipconfirmation'&&$(k).checked&&!prev&&!confirm('Ativar modo direto? Clicar em Reabrir ou Testar 1 iniciará alterações reais imediatamente, sem o popup de confirmação. Você pode desativar esta opção a qualquer momento.')){$(k).checked=false;return;}suite=validSettings({...suite,[k]:boolSettings.includes(k)?$(k).checked:numericSettings.includes(k)?Number($(k).value):$(k).value});saveSuite();applyAppearance();if((k==='weekend'||k==='defaultdays')&&autoDate)$('date').value=defaultDate();$(k)[boolSettings.includes(k)?'checked':'value']=suite[k];render();};
-  function editableList(root,items,title,remove,apply){root.replaceChildren();items.forEach((item,i)=>{const row=make('div',undefined,'row');row.append(make('span',title(item)));if(apply){const b=make('button','Usar');iconLabel(b,'check');b.onclick=()=>{if(!running)apply(item);};row.append(b);}const del=make('button','Excluir');iconLabel(del,'trash');del.onclick=()=>{if(!running)remove(i);};row.append(del);root.append(row);});}
-  function paintModels(){const pick=$('templatepick');pick.replaceChildren();const placeholder=make('option','Escolher modelo');placeholder.value='';pick.append(placeholder);suite.models.forEach((m,i)=>{const o=make('option',m.name);o.value=String(i);pick.append(o);});editableList($('modelitems'),suite.models,m=>m.name,i=>{suite.models.splice(i,1);saveSuite();paintModels();},m=>{$('response').value=m.text;savePrefs();update();tab('work');});}
-  $('modelsav').onclick=()=>{const name=$('modelname').value.trim(),text=$('modeltext').value;if(!name||!text)return;suite.models=suite.models.filter(m=>norm(m.name)!==norm(name));suite.models.push({name:name.slice(0,100),text:text.slice(0,4000)});saveSuite();paintModels();$('modelname').value='';$('modeltext').value='';};$('templatepick').onchange=()=>{if($('templatepick').value==='')return;const m=suite.models[+$('templatepick').value];if(m){$('response').value=m.text;savePrefs();update();}};
-  function paintProfiles(){editableList($('profileitems'),suite.profiles,p=>p.name,i=>{suite.profiles.splice(i,1);saveSuite();paintProfiles();},p=>{p.filters.forEach((f,i)=>{filters[i].clear();for(const k of filterValues(i).keys())if(f===null||f.includes(k))filters[i].add(k);});$('search').value=p.search;renderFilters();render();tab('work');});}
-  $('profilesav').onclick=()=>{const name=$('profilename').value.trim();if(!name||!snapshot.length){log('Carregue a lista antes de salvar um perfil.');return;}suite.profiles=suite.profiles.filter(p=>norm(p.name)!==norm(name));suite.profiles.push({name,filters:filters.map((f,i)=>f.size===filterValues(i).size?null:[...f]),search:$('search').value});saveSuite();paintProfiles();$('profilename').value='';};
-  function paintRules(){editableList($('ruleitems'),suite.rules,r=>(labels[r.field]||'Motivo')+' contém '+r.value+' → +'+r.days+' dias',i=>{suite.rules.splice(i,1);saveSuite();paintRules();});}
-  $('rulesav').onclick=()=>{const value=$('rulevalue').value.trim(),days=Number($('ruledays').value),field=Number($('rulefield').value);if(!value||!Number.isInteger(days)||days<0||days>30)return;suite.rules.push({field,value,days});saveSuite();paintRules();$('rulevalue').value='';};$('rulesuggest').onclick=()=>{const matches=queue().flatMap(r=>suite.rules.filter(rule=>norm(rule.field===5?r.reason:r.cells[rule.field]).includes(norm(rule.value))).map(rule=>r.cells[0]+' · '+r.cells[3]+' → '+brDate(localDate(rule.days))));$('ruleoutput').textContent=matches.length?matches.slice(0,30).join('\n')+(matches.length>30?'\n… +'+(matches.length-30):''):'Nenhuma regra corresponde à seleção atual.';};
-  function paintExtras(){$('extraformats').replaceChildren();for(const [k,label] of Object.entries(backupFormats)){const row=make('label',undefined,'choice'),c=make('input');c.type='checkbox';c.checked=suite.extraformats.includes(k);c.disabled=running;c.onchange=()=>{if(running)return;suite.extraformats=c.checked?[...new Set([...suite.extraformats,k])]:suite.extraformats.filter(x=>x!==k);saveSuite();};row.append(c,make('span',label));$('extraformats').append(row);}}
-  $('configexport').onclick=()=>{const a=make('a'),url=URL.createObjectURL(new Blob([JSON.stringify({suite,response:$('response').value},null,2)],{type:'application/json'}));a.href=url;a.download='BobbyEduc-config.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);};$('configimport').onclick=()=>{if(!running)$('configfile').click();};$('configfile').onchange=async()=>{const file=$('configfile').files[0];$('configfile').value='';if(!file||running)return;try{if(file.size>1024*1024)throw Error('Arquivo grande demais.');const data=JSON.parse(await file.text());if(!data.suite||typeof data.suite!=='object')throw Error('Arquivo inválido.');if(!confirm('Substituir ajustes locais? O histórico não será alterado.'))return;if(running)return;suite=validSettings({...data.suite,skipconfirmation:false});if(typeof data.response==='string')$('response').value=data.response.slice(0,4000);saveSuite();savePrefs();fillSettings();if(autoDate)$('date').value=defaultDate();render();}catch(e){log('Importação: '+e.message);}};
-  $('diagnose').onclick=()=>{try{const table=listTable();$('diagout').textContent=['Navegador: '+browserFamily(),'HTTPS: '+window.isSecureContext,'Tabela visível: '+!!table,'Linhas identificadas: '+(table?scan(table).length:'abra a lista'),'Trava entre abas: '+!!navigator.locks?.request,'Seletor de pasta: '+(typeof window.showDirectoryPicker==='function'),'Histórico: '+history.length,'Nenhum diário foi alterado.'].join('\n');}catch(e){$('diagout').textContent='Estrutura incompatível: '+e.message;}};
-  function monitorVisible(){if(readAuto()||!suite.monitor||running||exclusive||$('review').open||Date.now()-lastMonitor<suite.monitorinterval*60000)return;lastMonitor=Date.now();try{if(formFields()||successAlert())return;const table=listTable();if(!table||!loadedOnce)return;checkYear(table);const rows=scan(table),old=new Set(snapshot.map(r=>r.key));const newRows=rows.filter(r=>!old.has(r.key));if(!newRows.length)return;const last=monitorVisible.last||'';const signature=JSON.stringify(newRows.map(r=>r.key).sort());if(last===signature)return;monitorVisible.last=signature;$('launchTitle').textContent='BobbyEduc · +'+newRows.length+' novas';log(`${newRows.length} nova(s) na tabela aberta. Recarregue para selecionar.`);if(suite.sound){const AC=window.AudioContext||window.webkitAudioContext;if(AC){const ctx=new AC();const o=ctx.createOscillator(),g=ctx.createGain();o.connect(g);g.connect(ctx.destination);g.gain.value=.04;o.start();o.stop(ctx.currentTime+.12);o.onended=()=>ctx.close();}}}catch(e){log('Monitoramento pausado: '+e.message);}}
-  setInterval(monitorVisible,15000);
-
-  // Continuous automation: explicit authorization in this tab, shared origin ownership,
-  // one reload per interval, and a one-time reload ticket consumed under the write lock.
-  function validAutoInterval(value,unit){
-    const factor={seconds:1000,minutes:60000,hours:3600000}[unit],ms=value*factor;
-    return Number.isSafeInteger(value)&&value>0&&Number.isSafeInteger(ms)&&ms>=60000&&Number.isSafeInteger(Date.now()+ms);
-  }
-  function autoIntervalUI(){
-    $('autoevery').min=$('autounit').value==='seconds'?'60':'1';
-  }
-  function readAuto(){
-    if(!autoToken)return null;
-    const a=readStore(autoKey,null);
-    return a&&a.token===autoToken&&['waiting','reload','processing'].includes(a.phase)&&Number.isSafeInteger(a.interval)&&a.interval>=60000&&Number.isSafeInteger(a.due)&&/^\d{4}$/.test(a.year)?a:null;
-  }
-  function putAuto(a){localStorage.setItem(autoKey,JSON.stringify(a));}
-  function autoPolicy(){return JSON.stringify([suite.defaultdays,suite.weekend,suite.blankreason,$('response').value]);}
-  function storedAutoPolicy(){
-    const settings=validSettings(readStore(suiteKey,suite)),p=readStore(prefsKey,{});
-    return JSON.stringify([settings.defaultdays,settings.weekend,settings.blankreason,typeof p?.response==='string'?p.response:'Reaberto até dia {data}.']);
-  }
-  function durationText(ms){
-    const t=Math.max(0,Math.ceil(ms/1000)),h=Math.floor(t/3600),m=Math.floor(t%3600/60),z=t%60;
-    return (h?h+'h ':'')+(m||h?m+'min ':'')+z+'s';
-  }
-  function autoUI(){
-    const a=readAuto();
-    $('autobar').hidden=!a&&!autoMessage;
-    $('autostop').hidden=!a;
-    const autoStatus=a?(a.phase==='waiting'?'Ativa · próximo ciclo em '+durationText(a.due-Date.now())+' · ano '+a.year:a.phase==='reload'?'Ativa · recarregando a página…':'Ativa · verificando e processando solicitações…'):autoMessage;
-    if($('autostatus').textContent!==autoStatus)$('autostatus').textContent=autoStatus;
-    if(a){
-      if(!running)$('launchTitle').textContent='BobbyEduc · Automático';
-      $('actionhint').textContent='Automação contínua ativa. Desative para voltar aos controles manuais.';
-      all('button,input,select,textarea',$('work')).forEach(e=>e.disabled=true);
-      all('button,input,select,textarea',$('settings')).forEach(e=>e.disabled=true);
-      $('historyclear').disabled=true;
+}
+let snapshot = [],
+  selected = new Set(),
+  year = '',
+  running = false,
+  stopping = false,
+  locked = true,
+  operation = '';
+const autoKey = 'bobbyeduc.reabertura.v3.auto',
+  autoSessionKey = 'bobbyeduc.reabertura.v3.auto.token';
+let autoToken = '',
+  autoMessage = '',
+  reloadIssued = false,
+  reloadBoot = performance.getEntriesByType?.('navigation')?.[0]?.type === 'reload';
+try {
+  if (reloadBoot) autoToken = sessionStorage.getItem(autoSessionKey) || '';
+  else sessionStorage.removeItem(autoSessionKey);
+} catch {}
+const labels = ['Professor', 'Escola', 'Turma', 'Disciplina', 'Período'];
+const filters = labels.map(() => new Set());
+const filterValues = i => new Map(snapshot.map(r => [norm(r.cells[i]), r.cells[i]]));
+function resetFilters() {
+  filters.forEach((s, i) => {
+    s.clear();
+    for (const k of filterValues(i).keys()) s.add(k);
+  });
+}
+const match = r =>
+  filters.every((s, i) => s.has(norm(r.cells[i]))) &&
+  norm($('search').value)
+    .split(' ')
+    .filter(Boolean)
+    .every(q => norm([...r.cells, r.reason ?? '', r.id ?? ''].join(' ')).includes(q));
+const filtered = () => snapshot.filter(match);
+const queue = () => filtered().filter(r => selected.has(r.key));
+const make = (tag, text, cls) => {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+};
+// Activity log: one timestamped line per message, last 200 lines kept.
+const logLimit = 200;
+let logLines = [];
+function log(message, reset = false) {
+  const el = $('log');
+  const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  if (reset) logLines = [];
+  for (const line of String(message).split('\n')) logLines.push(`[${time}] ${line}`);
+  if (logLines.length > logLimit) logLines = logLines.slice(-logLimit);
+  el.textContent = logLines.join('\n');
+  el.scrollTop = el.scrollHeight;
+}
+function progress(n, total) {
+  const pct = total ? (100 * n) / total : 0;
+  $('progress').style.width = pct + '%';
+  $('progressbar').setAttribute('aria-valuenow', String(Math.round(pct)));
+  $('progressbar').setAttribute('aria-valuetext', `${n} de ${total}`);
+}
+// Histórico local: IndexedDB (sem o limite de ~5 MB do localStorage), com localStorage como alternativa
+// quando o IndexedDB não estiver disponível. A lista em memória (history) continua sendo a fonte da aba;
+// cada gravação é aguardada antes de qualquer clique em Salvar.
+const historyDBName = 'bobbyeduc-suite-history',
+  historyDBKey = 'history',
+  localQuotaBytes = 5 * 1024 * 1024,
+  storageWarnRatio = 0.8;
+const historyChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('bobbyeduc-history') : null;
+const historyStore = {
+  backend: 'localStorage',
+  db: null,
+  usage: null,
+  async init() {
+    try {
+      if (!window.indexedDB) throw Error('IndexedDB indisponível');
+      this.db = await new Promise((resolve, reject) => {
+        const req = indexedDB.open(historyDBName, 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('kv');
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+        req.onblocked = () => reject(Error('Banco do histórico bloqueado por outra aba'));
+      });
+      this.db.onversionchange = () => this.db.close();
+      this.backend = 'indexedDB';
+    } catch {
+      this.db = null;
+      this.backend = 'localStorage';
     }
-    if(!a)$('autostart').disabled=running||exclusive;
+    return this.load();
+  },
+  tx(mode, action) {
+    return new Promise((resolve, reject) => {
+      const tx = this.db.transaction('kv', mode);
+      const req = action(tx.objectStore('kv'));
+      tx.oncomplete = () => resolve(req.result);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || Error('Gravação do histórico cancelada'));
+    });
+  },
+  // Lê o histórico. Na primeira execução (ou se uma aba com versão antiga gravou no localStorage),
+  // mescla os registros legados no IndexedDB e só então libera o localStorage.
+  async load() {
+    const legacy = readStore(storageKey, null);
+    if (this.backend !== 'indexedDB') return Array.isArray(legacy) ? legacy : [];
+    let list = await this.tx('readonly', s => s.get(historyDBKey));
+    if (!Array.isArray(list)) list = [];
+    if (Array.isArray(legacy) && legacy.length) {
+      list = mergeHistory(list, legacy).list;
+      await this.tx('readwrite', s => s.put(list, historyDBKey));
+      const check = await this.tx('readonly', s => s.get(historyDBKey));
+      if (Array.isArray(check) && check.length === list.length) {
+        try {
+          localStorage.removeItem(storageKey);
+        } catch {}
+      }
+    }
+    return list;
+  },
+  async save(list) {
+    if (this.backend === 'indexedDB') await this.tx('readwrite', s => s.put(list, historyDBKey));
+    else localStorage.setItem(storageKey, JSON.stringify(list));
+    historyChannel?.postMessage('changed');
+  },
+  async measure() {
+    if (this.backend === 'indexedDB') {
+      const est = await navigator.storage?.estimate?.().catch(() => null);
+      this.usage = est?.quota ? { used: est.usage || 0, quota: est.quota } : null;
+    } else {
+      let used = 0;
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          used += (k.length + (localStorage.getItem(k) || '').length) * 2;
+        }
+      } catch {
+        used = JSON.stringify(history).length * 2;
+      }
+      this.usage = { used, quota: localQuotaBytes };
+    }
+    return this.usage;
+  },
+};
+// Incremented on every change, so derived caches (repeat counts) know when to rebuild.
+let historyVersion = 0;
+async function storeHistory() {
+  historyVersion++;
+  await historyStore.save(history);
+  scheduleBackup();
+  renderStorageInfo();
+}
+async function reloadHistory() {
+  const list = await historyStore.load();
+  history = Array.isArray(list) ? list : [];
+  historyVersion++;
+  return history;
+}
+function formatBytes(n) {
+  return n < 1024 * 1024 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1024 / 1024).toFixed(1).replace('.', ',') + ' MB';
+}
+let storageWarned = false;
+async function renderStorageInfo() {
+  const el = $('storageinfo');
+  if (!el) return;
+  const u = await historyStore.measure();
+  const where = historyStore.backend === 'indexedDB' ? 'IndexedDB' : 'localStorage (alternativa)';
+  const ratio = u ? u.used / u.quota : 0;
+  el.textContent =
+    `Armazenamento: ${where} · ${plural(history.length, 'registro', 'registros')}` +
+    (u ? ` · ${formatBytes(u.used)} usados` + (historyStore.backend === 'localStorage' ? ` de ~${formatBytes(u.quota)}` : '') : '');
+  el.className = ratio >= storageWarnRatio ? 'warning' : 'hint';
+  if (ratio >= storageWarnRatio) {
+    el.textContent += ` · ${Math.round(ratio * 100)}% ocupado: exporte o histórico e limpe registros antigos.`;
+    if (!storageWarned) {
+      storageWarned = true;
+      log(`Atenção: o espaço do histórico está ${Math.round(ratio * 100)}% ocupado. Exporte e limpe registros antigos.`);
+    }
   }
-  function stopAuto(message){
-    const a=readAuto();
-    try{if(a)localStorage.removeItem(autoKey);sessionStorage.removeItem(autoSessionKey);}catch(e){message+=' Não foi possível limpar o armazenamento: '+e.message;}
-    autoToken='';reloadBoot=false;reloadIssued=false;autoMessage=message;
-    if(a?.phase==='processing'&&running&&operation==='batch')stopping=true;
+}
+historyChannel?.addEventListener('message', async () => {
+  if (running || exclusive) return;
+  try {
+    await reloadHistory();
+  } catch {
+    return;
+  }
+  renderHistory();
+  render();
+  if (!$('dashboard').hidden) renderDashboard();
+});
+// Aba Solicitações: filtros, lista, leitura de motivos, viewport e controles do painel.
+function update() {
+  $('launchTitle').textContent = running
+    ? paused
+      ? 'BobbyEduc · Pausado'
+      : 'BobbyEduc · Executando…'
+    : 'BobbyEduc Suite' + (snapshot.length ? ' · ' + snapshot.length : '');
+  const f = filtered(),
+    q = queue();
+  $('total').textContent = snapshot.length;
+  $('matched').textContent = f.length;
+  $('chosen').textContent = q.length;
+  const outside = selected.size - q.length;
+  $('count').textContent =
+    `${q.length} de ${f.length} ${f.length === 1 ? 'selecionada' : 'selecionadas'}` +
+    (outside
+      ? ` · ${plural(outside, 'selecionada fora dos filtros não será processada', 'selecionadas fora dos filtros não serão processadas')}`
+      : '') +
+    (year ? ' · Ano ' + year : '');
+  const active = filters.filter((s, i) => [...filterValues(i).keys()].some(k => !s.has(k))).length;
+  $('filtercount').textContent = active ? plural(active, 'filtro ativo', 'filtros ativos') : 'Todos';
+  $('datenote').textContent = autoDate
+    ? 'Automático · hoje + ' +
+      plural(suite.defaultdays, 'dia corrido', 'dias corridos') +
+      (suite.weekend ? ' · ajuste de fim de semana' : '')
+    : 'Data personalizada nesta sessão';
+  all('[data-days]', shadow).forEach(b =>
+    b.setAttribute('aria-pressed', String($('date').value === localDate(+b.dataset.days))),
+  );
+  $('actiondate').textContent =
+    'Data limite: ' + ($('date').value ? brDate($('date').value) : 'não definida');
+  $('responsepreview').textContent =
+    'Resposta: ' + (expandTemplate($('response').value, $('date').value, q[0]) || '(sem resposta)');
+  iconLabel(
+    $('start'),
+    'unlock',
+    q.length ? 'Reabrir ' + plural(q.length, 'diário', 'diários') : 'Reabrir diários',
+  );
+  const actionHint = $('actionhint'),
+    canAct = !running && !locked && q.length > 0;
+  // Orange only for a real warning (direct mode); the normal hint stays neutral.
+  actionHint.className = canAct && suite.skipconfirmation ? 'warning' : 'hint';
+  actionHint.textContent = running
+    ? operation === 'scan'
+      ? 'Carregando solicitações…'
+      : operation === 'reasons'
+        ? 'Lendo motivos, sem salvar…'
+        : 'Processando reaberturas…'
+    : locked
+      ? loadedOnce
+        ? 'Recarregue a lista antes de continuar.'
+        : 'Carregue as solicitações para começar.'
+      : !snapshot.length
+        ? 'Nenhuma solicitação pendente na lista carregada.'
+        : !f.length
+          ? 'Nenhuma solicitação corresponde aos filtros.'
+          : !q.length
+            ? 'Selecione pelo menos uma solicitação visível.'
+            : suite.skipconfirmation
+              ? 'Modo direto ativo: Reabrir e Testar 1 iniciam alterações reais sem popup (fila anterior exige revisão). Somente selecionadas visíveis.'
+              : 'Somente as selecionadas visíveis serão processadas. Testar 1 faz uma reabertura real.';
+  $('processcontrols').hidden = !running || operation === 'scan';
+  $('pause').hidden = !running || operation !== 'batch';
+  $('pause').disabled = !running || operation !== 'batch' || stopping;
+  iconLabel($('pause'), paused ? 'play' : 'pause', paused ? 'Continuar' : 'Pausar');
+  $('stop').hidden = !running || !['batch', 'reasons'].includes(operation);
+  all('button,input,select,textarea', $('work')).forEach(el => (el.disabled = running));
+  $('test').disabled = $('start').disabled = running || locked || !q.length;
+  $('reasons').disabled = running || locked || !f.length;
+  $('export').disabled = running || !snapshot.length;
+  $('stop').disabled = !running || !['batch', 'reasons'].includes(operation) || stopping;
+  $('historyclear').disabled = running || exclusive;
+  all('button,input,select,textarea', $('settings')).forEach(e => (e.disabled = running));
+  $('historyexport').disabled = running || !history.length;
+  backupControls();
+  autoUI();
+}
+function renderFilters() {
+  const holder = $('filters');
+  const opened = all('details', holder).map(d => d.open);
+  holder.replaceChildren();
+  labels.forEach((label, i) => {
+    const d = make('details'),
+      sum = make('summary', label),
+      s = make('input'),
+      choices = make('div', undefined, 'choices'),
+      actions = make('div', undefined, 'filter-actions'),
+      mark = make('button', 'Marcar todos'),
+      unmark = make('button', 'Desmarcar todos');
+    d.open = !!opened[i];
+    s.type = 'search';
+    s.placeholder = 'Buscar ' + label.toLowerCase();
+    s.setAttribute('aria-label', s.placeholder);
+    iconLabel(mark, 'check');
+    iconLabel(unmark, 'square');
+    actions.append(mark, unmark);
+    d.append(sum, s, actions, choices);
+    holder.append(d);
+    const ordered = [...filterValues(i)].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR', { numeric: true }));
+    function count() {
+      const n = ordered.filter(([k]) => filters[i].has(k)).length;
+      sum.textContent = `${label} · ${n === ordered.length ? 'Todos' : n + '/' + ordered.length}`;
+    }
+    function paint() {
+      count();
+      choices.replaceChildren();
+      for (const [key, name] of ordered) {
+        if (!norm(name).includes(norm(s.value))) continue;
+        const l = make('label', undefined, 'choice'),
+          c = make('input');
+        c.type = 'checkbox';
+        c.checked = filters[i].has(key);
+        c.disabled = running;
+        c.onchange = () => {
+          c.checked ? filters[i].add(key) : filters[i].delete(key);
+          count();
+          render();
+        };
+        l.append(c, make('span', name));
+        choices.append(l);
+      }
+    }
+    s.oninput = paint;
+    mark.onclick = () => {
+      ordered.forEach(([k]) => filters[i].add(k));
+      paint();
+      render();
+    };
+    unmark.onclick = () => {
+      filters[i].clear();
+      paint();
+      render();
+    };
+    paint();
+  });
+}
+function render() {
+  const holder = $('items');
+  holder.replaceChildren();
+  // The list is only built while "Conferir lista" is open; counters are always updated.
+  if (!$('listdetails').open) {
+    update();
+    return;
+  }
+  let rows = filtered();
+  const frag = document.createDocumentFragment();
+  const g = $('group').value;
+  if (g !== '')
+    rows = rows.slice().sort((a, b) => a.cells[+g].localeCompare(b.cells[+g], 'pt-BR', { numeric: true }));
+  let last = null;
+  for (const r of rows) {
+    if (g !== '' && r.cells[+g] !== last) {
+      last = r.cells[+g];
+      frag.append(make('div', last, 'group'));
+    }
+    const l = make('label', undefined, 'item'),
+      c = make('input');
+    c.type = 'checkbox';
+    c.checked = selected.has(r.key);
+    c.onchange = () => {
+      c.checked ? selected.add(r.key) : selected.delete(r.key);
+      update();
+    };
+    const detail = make('span'),
+      repeats = suite.recurrence ? repeatCount(r) : 0;
+    detail.append(
+      make('b', r.cells[0] + (repeats ? ' · ' + plural(repeats, 'reabertura anterior', 'reaberturas anteriores') : '')),
+      make('small', `${r.cells[1]} · ${r.cells[2]} · ${r.cells[3]} · Período ${r.cells[4]}`),
+      make(
+        'span',
+        r.reason === undefined ? 'Motivo: ainda não lido' : 'Motivo: ' + (r.reason || '(vazio)'),
+        'reason',
+      ),
+    );
+    l.append(c, detail);
+    frag.append(l);
+  }
+  if (!rows.length) frag.append(make('div', 'Nenhuma solicitação correspondente.', 'item'));
+  holder.append(frag);
+  update();
+}
+async function openList() {
+  if (formFields() || successAlert()) throw Error('Feche o formulário ou aviso atual antes de carregar.');
+  if (listTable()) return listTable();
+  const link = unique(
+    all('a').filter(el => usable(el) && /^ver solicitacoes(?:\s*\d+)?$/.test(norm(txt(el)))),
+    'Ver solicitações',
+  );
+  if (!link) throw Error('Abra a lista manualmente.');
+  link.click();
+  return waitFor(listTable, 'abertura da lista');
+}
+function checkYear(table) {
+  if (year && currentYear(table) !== year) throw Error('Ano exibido mudou ou não pôde ser confirmado.');
+}
+function freshRow(r) {
+  if (formFields() || successAlert()) throw Error('Existe um formulário/aviso aberto.');
+  const t = listTable();
+  if (!t) throw Error('A lista não está visível.');
+  checkYear(t);
+  const fresh = scan(t).find(v => v.key === r.key);
+  if (!fresh) throw Error('Solicitação não está mais na lista.');
+  return fresh;
+}
+async function openRow(r) {
+  freshRow(r).action.click();
+  const f = await waitFor(formFields, 'formulário da solicitação');
+  if (r.id && r.id !== f.suffix) throw Error('ID mudou desde a leitura do motivo. Recarregue a lista.');
+  const m = document.getElementById('text_solicitacao' + f.suffix);
+  if (!m || !f.root.contains(m) || !visible(m)) throw Error('Campo de motivo não encontrado no formulário.');
+  if (r.reason !== undefined && r.reason !== m.value)
+    throw Error('O motivo mudou desde a leitura. Recarregue e revise antes de autorizar.');
+  r.id = f.suffix;
+  r.reason = m.value;
+  return f;
+}
+async function readReasons() {
+  if (running || locked) return;
+  const rows = filtered();
+  operation = 'reasons';
+  running = true;
+  stopping = false;
+  update();
+  progress(0, rows.length);
+  log('Lendo motivos sem salvar…', true);
+  let n = 0;
+  try {
+    for (const r of rows) {
+      if (stopping) break;
+      if (r.reason === undefined) {
+        const f = await openRow(r);
+        const close = button(f.root, 'Fechar');
+        if (!close) throw Error('Botão Fechar não encontrado. Feche manualmente.');
+        close.click();
+        await waitFor(() => !formFields() && listTable(), 'fechamento do formulário');
+        freshRow(r);
+      }
+      n++;
+      progress(n, rows.length);
+      render();
+      log(`${n}/${rows.length}: ${r.cells[0]}`);
+      await sleep(300);
+    }
+    log(`${n} de ${plural(rows.length, 'motivo lido', 'motivos lidos')}. Nenhum diário foi salvo nesta operação.`);
+  } catch (e) {
+    locked = true;
+    log(
+      'Leitura interrompida: ' +
+        e.message +
+        ' Feche avisos/formulários e recarregue. Nenhum clique em Salvar foi feito.',
+    );
+  } finally {
+    running = false;
+    stopping = false;
+    operation = '';
+    render();
+  }
+}
+$('scan').onclick = async () => {
+  if (running) return;
+  loadedOnce = true;
+  paused = false;
+  monitorVisible.last = '';
+  operation = 'scan';
+  running = true;
+  stopping = false;
+  locked = true;
+  snapshot = [];
+  selected.clear();
+  filters.forEach(s => s.clear());
+  $('search').value = '';
+  renderFilters();
+  render();
+  try {
+    const t = await openList();
+    snapshot = scan(t);
+    year = currentYear(t);
+    resetFilters();
+    snapshot.forEach(r => selected.add(r.key));
+    locked = false;
+    log(
+      snapshot.length
+        ? `${snapshot.length === 1 ? '1 solicitação carregada e selecionada' : snapshot.length + ' solicitações carregadas e selecionadas'}. Desmarque as que não desejar reabrir.`
+        : 'Nenhuma solicitação pendente na lista carregada. Recarregue quando houver novas solicitações.',
+      true,
+    );
+  } catch (e) {
+    loadedOnce = false;
+    log('ERRO: ' + e.message, true);
+  } finally {
+    running = false;
+    operation = '';
+    renderFilters();
+    render();
+    progress(0, 0);
+    renderResume();
+  }
+};
+$('search').oninput = render;
+$('listdetails').addEventListener('toggle', () => render());
+$('group').onchange = () => {
+  savePrefs();
+  render();
+};
+$('clearfilters').onclick = () => {
+  resetFilters();
+  $('search').value = '';
+  renderFilters();
+  render();
+};
+$('all').onclick = () => {
+  filtered().forEach(r => selected.add(r.key));
+  render();
+};
+$('none').onclick = () => {
+  selected.clear();
+  render();
+};
+$('reasons').onclick = readReasons;
+function fitViewport() {
+  const vv = window.visualViewport,
+    vw = Math.max(1, vv?.width || document.documentElement.clientWidth || innerWidth),
+    vh = Math.max(1, vv?.height || innerHeight),
+    left = vv?.offsetLeft || 0,
+    top = vv?.offsetTop || 0;
+  const narrow = vw <= 700,
+    short = vh <= 480,
+    gap = narrow || short ? 8 : 16,
+    free = !!(suite.drag && !narrow),
+    // The 85 px top offset keeps the default top-right dock clear of the BobbyEduc header.
+    topGap = free || suite.dock[0] === 'b' || narrow || short || vh < 650 ? gap : 85,
+    expanded = !$('panel').hidden;
+  host.toggleAttribute('data-be-narrow', narrow);
+  host.toggleAttribute('data-be-smallpanel', Math.min(narrow ? vw : suite.panelwidth, vw - 2 * gap) < 450);
+  host.toggleAttribute('data-be-xs', Math.min(narrow ? vw : suite.panelwidth, vw - 2 * gap) < 360);
+  host.toggleAttribute('data-be-short', short);
+  host.toggleAttribute('data-be-tiny', vh < 260);
+  for (const [key, value] of Object.entries({
+    '--be-vw': vw,
+    '--be-vh': vh,
+    '--be-left': left,
+    '--be-top-offset': top,
+    '--be-gap': gap,
+    '--be-top-gap': topGap,
+    '--be-target': expanded ? (narrow ? vw : suite.panelwidth) : 215,
+  }))
+    host.style.setProperty(key, value + 'px');
+  host.style.setProperty(
+    '--be-width',
+    'min(var(--be-target),max(1px,calc(var(--be-vw) - 2 * var(--be-gap) - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px))))',
+  );
+  host.style.setProperty(
+    '--be-available-height',
+    'max(1px,calc(var(--be-vh) - var(--be-top-gap) - var(--be-gap) - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)))',
+  );
+  host.style.width = 'var(--be-width)';
+  host.style.maxWidth = 'none';
+  const g = hostBounds(),
+    d = free ? suite.drag : null;
+  const x = d ? g.minX + d.x * (g.maxX - g.minX) : suite.dock[1] === 'l' ? g.minX : g.maxX;
+  const y = d
+    ? g.minY + d.y * (g.maxY - g.minY)
+    : suite.dock[0] === 'b'
+      ? g.maxY
+      : Math.min(g.minY + topGap - gap, g.maxY);
+  host.style.left = x + 'px';
+  host.style.top = y + 'px';
+}
+// Area where the host fits inside the visual viewport, respecting the gap and the safe areas.
+function safeInsets() {
+  const cs = getComputedStyle(safeProbe);
+  return ['Top', 'Right', 'Bottom', 'Left'].map(k => parseFloat(cs['padding' + k]) || 0);
+}
+function hostBounds() {
+  const vv = window.visualViewport,
+    vw = vv?.width || document.documentElement.clientWidth || innerWidth,
+    vh = vv?.height || innerHeight,
+    left = vv?.offsetLeft || 0,
+    top = vv?.offsetTop || 0,
+    gap = parseFloat(host.style.getPropertyValue('--be-gap')) || 8,
+    [st, sr, sb, sl] = safeInsets(),
+    r = host.getBoundingClientRect();
+  const minX = left + gap + sl,
+    minY = top + gap + st;
+  return {
+    minX,
+    minY,
+    maxX: Math.max(minX, left + vw - gap - sr - r.width),
+    maxY: Math.max(minY, top + vh - gap - sb - r.height),
+  };
+}
+const safeProbe = document.createElement('div');
+safeProbe.style.cssText =
+  'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
+shadow.append(safeProbe);
+// Drag the panel by its header (not on narrow screens, where it uses the full width).
+const panelHeader = shadow.querySelector('header');
+let dragging = null;
+panelHeader.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || e.target.closest('button') || host.hasAttribute('data-be-narrow')) return;
+  const r = host.getBoundingClientRect();
+  dragging = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false };
+  panelHeader.setPointerCapture(e.pointerId);
+});
+panelHeader.addEventListener('pointermove', e => {
+  if (!dragging || e.pointerId !== dragging.id) return;
+  const g = hostBounds();
+  dragging.moved = true;
+  host.style.left = Math.min(g.maxX, Math.max(g.minX, e.clientX - dragging.dx)) + 'px';
+  host.style.top = Math.min(g.maxY, Math.max(g.minY, e.clientY - dragging.dy)) + 'px';
+});
+function endDrag(e) {
+  if (!dragging || e.pointerId !== dragging.id) return;
+  const moved = dragging.moved;
+  dragging = null;
+  if (!moved) return;
+  const g = hostBounds(),
+    r = host.getBoundingClientRect(),
+    frac = (v, a, b) => (b > a ? Math.min(1, Math.max(0, (v - a) / (b - a))) : 0);
+  suite.drag = { x: frac(r.left, g.minX, g.maxX), y: frac(r.top, g.minY, g.maxY) };
+  saveSuite();
+}
+panelHeader.addEventListener('pointerup', endDrag);
+panelHeader.addEventListener('pointercancel', endDrag);
+panelHeader.addEventListener('dblclick', e => {
+  if (e.target.closest('button')) return;
+  suite.drag = null;
+  saveSuite();
+  fitViewport();
+});
+let viewportFrame = 0;
+function scheduleViewport() {
+  if (viewportFrame) return;
+  viewportFrame = requestAnimationFrame(() => {
+    viewportFrame = 0;
+    fitViewport();
+  });
+}
+window.addEventListener('resize', scheduleViewport, { passive: true });
+// Bottom docks and free positions depend on the panel height, which changes with tabs and sections.
+if (typeof ResizeObserver === 'function') new ResizeObserver(scheduleViewport).observe(host);
+window.addEventListener('orientationchange', scheduleViewport, { passive: true });
+window.visualViewport?.addEventListener('resize', scheduleViewport, { passive: true });
+window.visualViewport?.addEventListener('scroll', scheduleViewport, { passive: true });
+function setExpanded(expanded) {
+  $('panel').hidden = !expanded;
+  $('launcher').hidden = expanded;
+  fitViewport();
+  $('launcher').setAttribute('aria-expanded', String(expanded));
+  (expanded ? $('toggle') : $('launcher')).focus({ preventScroll: true });
+}
+$('launcher').onclick = () => {
+  setExpanded(true);
+  if (!readAuto() && !loadedOnce && suite.autoload && !running && !exclusive) $('scan').click();
+};
+$('toggle').onclick = () => setExpanded(false);
+$('theme').onclick = () => {
+  suite.themechoice = $('panel').classList.contains('dark') ? 'light' : 'dark';
+  $('themechoice').value = suite.themechoice;
+  applyAppearance();
+  saveSuite();
+  savePrefs();
+};
+$('pause').onclick = () => {
+  if (!running || operation !== 'batch' || stopping) return;
+  paused = !paused;
+  update();
+  log(paused ? 'Pausa após a solicitação atual.' : 'Continuando.');
+};
+$('stop').onclick = () => {
+  if (!running || !['batch', 'reasons'].includes(operation) || stopping) return;
+  if (readAuto()) stopAuto('Automação desativada pelo operador.', true);
+  stopping = true;
+  update();
+  log('Parada solicitada.');
+};
+function refreshDate() {
+  const today = localDate();
+  if (today !== dateDay) {
+    dateDay = today;
+    $('date').min = today;
+    if (autoDate) $('date').value = defaultDate();
     update();
   }
-  function rememberAutoInterval(){
-    const value=Number($('autoevery').value),unit=$('autounit').value;
-    autoIntervalUI();
-    if(!validAutoInterval(value,unit)){$('autoconfighint').textContent='Informe um intervalo inteiro equivalente a pelo menos 60 segundos.';return false;}
-    suite.autoevery=value;suite.autounit=unit;saveSuite();
-    $('autoconfighint').textContent='Intervalo salvo: '+durationText(value*{seconds:1000,minutes:60000,hours:3600000}[unit])+'.';
-    return true;
-  }
-  $('autoevery').onchange=rememberAutoInterval;$('autounit').onchange=rememberAutoInterval;
-  $('autostop').onclick=()=>stopAuto('Automação desativada pelo operador.');
-  $('autostart').onclick=async()=>{
-    if(running||exclusive||readAuto()||!rememberAutoInterval())return;
-    if(!navigator.locks?.request){autoMessage='Automação contínua indisponível: o navegador não oferece uma trava segura entre abas. Use o modo manual.';update();return;}
-    const interval=suite.autoevery*{seconds:1000,minutes:60000,hours:3600000}[suite.autounit],targetYear=year||String(new Date().getFullYear());
-    if(!confirm('Ativar automação contínua nesta aba?\nAno: '+targetYear+'\nIntervalo: '+durationText(interval)+'\nPrazo: hoje + '+suite.defaultdays+' dia(s)'+(suite.weekend?' (ajuste de fim de semana)':'')+'\nResposta: '+$('response').value+'\n\nTODAS as solicitações identificadas neste ano serão reabertas sem popup. Os filtros manuais não se aplicam. Uma automação anterior deste município será substituída. Confirme somente se autorizado.'))return;
-    exclusive=true;
-    try{await navigator.locks.request('bobbyeduc-reabertura-write',{ifAvailable:true},async lock=>{
-      if(!lock)throw Error('Outra aba está processando.');
-      if(readStore(jobKey,null)?.remaining?.length)throw Error('Existe uma fila anterior. Revise antes de ativar.');
-      if(formFields()||successAlert())throw Error('Feche o formulário ou aviso do sistema.');
-      savePrefs();saveSuite();
-      const policy=autoPolicy();
-      if(storedAutoPolicy()!==policy)throw Error('Não foi possível confirmar os ajustes salvos.');
-      const token=crypto.randomUUID(),due=Date.now()+interval;
-      sessionStorage.setItem(autoSessionKey,token);autoToken=token;
-      try{putAuto({token,interval,due,phase:'waiting',year:targetYear,policy});}catch(e){autoToken='';sessionStorage.removeItem(autoSessionKey);throw e;}
-      autoMessage='';reloadBoot=false;reloadIssued=false;
-    });}catch(e){autoMessage='Não foi possível ativar: '+e.message;}finally{exclusive=false;update();}
-  };
-  async function autoTick(){
-    if(!autoToken)return;
-    const a=readAuto();
-    if(!a){stopAuto('Automação desativada ou transferida para outra aba.');return;}
-    autoUI();
-    if(running||exclusive||backupBusy||backupWriting||$('review').open)return;
-    if(reloadIssued){if(Date.now()-a.due>30000)stopAuto('A página não confirmou o recarregamento. Ative novamente.');return;}
-    if(a.phase==='waiting'&&Date.now()<a.due)return;
-    if(a.phase==='reload'&&(!reloadBoot||performance.timeOrigin+5<a.due)){if(Date.now()-a.due>30000)stopAuto('O recarregamento esperado não foi identificado. Reative manualmente.');return;}
-    if(!navigator.locks?.request){stopAuto('Trava entre abas indisponível.');return;}
-    exclusive=true;
-    try{await navigator.locks.request('bobbyeduc-reabertura-write',{ifAvailable:true},async lock=>{
-      if(!lock)return;
-      const state=readAuto();if(!state)return;
-      if(state.policy!==autoPolicy()||state.policy!==storedAutoPolicy())throw Error('Os ajustes de prazo, motivo ou resposta mudaram. Reative para autorizar.');
-      if(readStore(jobKey,null)?.remaining?.length)throw Error('Existe uma fila anterior que precisa de revisão.');
-      if(formFields()||successAlert())throw Error('Há um formulário ou aviso aberto. Revise o sistema.');
-      if(state.phase==='processing')throw Error('Ciclo anterior interrompido. Confira o histórico antes de reativar.');
-      if(state.phase==='waiting'){
-        if(Date.now()<state.due)return;
-        // Require a recognizable authenticated page before reloading, not a login/error page.
-        const link=unique(all('a').filter(e=>usable(e)&&/^ver solicitacoes(?:\s*\d+)?$/.test(norm(txt(e)))),'Ver solicitações');
-        if(!link&&!listTable())throw Error('Página de solicitações não identificada.');
-        putAuto({...state,phase:'reload',due:Date.now()});reloadIssued=true;location.reload();return;
+}
+setInterval(() => {
+  if (!running && !$('review').open) refreshDate();
+}, 30000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !running && !$('review').open) refreshDate();
+});
+$('date').onchange = () => {
+  autoDate = false;
+  update();
+};
+$('response').oninput = () => {
+  savePrefs();
+  update();
+};
+all('[data-days]', shadow).forEach(
+  b =>
+    (b.onclick = () => {
+      refreshDate();
+      autoDate = Number(b.dataset.days) === suite.defaultdays && !suite.weekend;
+      $('date').value = localDate(Number(b.dataset.days));
+      update();
+    }),
+);
+// Confirmação e motor de reabertura em lote.
+function review(rows, date, template, test) {
+  const dialog = $('review');
+  $('reviewtitle').textContent = test ? 'Confirmar teste real' : 'Confirmar reabertura';
+  $('reviewsubtitle').textContent = test
+    ? 'Um diário será reaberto de verdade.'
+    : 'Revise os dados antes de iniciar o lote.';
+  $('reviewcount').textContent = rows.length;
+  $('reviewdate').textContent = brDate(date);
+  $('reviewyear').textContent = year || 'Não identificado';
+  $('reviewresponse').textContent =
+    expandTemplate(template, date, rows[0]) +
+      (rows.length > 1 && /\{(?:professor|escola|turma|disciplina|periodo|motivo|id)\}/.test(template)
+        ? ' · Exemplo do primeiro diário; confira os detalhes.'
+        : '') || '(sem resposta)';
+  iconLabel($('reviewconfirm'), 'unlock', test ? 'Reabrir 1 diário' : 'Reabrir ' + plural(rows.length, 'diário', 'diários'));
+  const schools = new Set(rows.map(r => norm(r.cells[1]))),
+    teachers = new Set(rows.map(r => norm(r.cells[0])));
+  $('reviewscope').textContent =
+    `${plural(schools.size, 'escola', 'escolas')} · ${plural(teachers.size, 'professor', 'professores')} · ${plural(rows.filter(r => r.reason !== undefined).length, 'motivo já lido', 'motivos já lidos')}`;
+  iconLabel($('reviewdetailtitle'), 'list', 'Conferir ' + plural(rows.length, 'solicitação', 'solicitações'));
+  $('reviewdetails').open = false;
+  $('reviewsearch').value = '';
+  const holder = $('reviewitems');
+  const sorted = rows
+    .slice()
+    .sort(
+      (a, b) =>
+        a.cells[1].localeCompare(b.cells[1], 'pt-BR') || a.cells[0].localeCompare(b.cells[0], 'pt-BR'),
+    );
+  function paintReview() {
+    holder.replaceChildren();
+    const terms = norm($('reviewsearch').value).split(' ').filter(Boolean);
+    const matches = sorted.filter(r =>
+      terms.every(t => norm([...r.cells, r.reason ?? '', r.id ?? ''].join(' ')).includes(t)),
+    );
+    $('reviewmatches').textContent = `${matches.length} de ${rows.length} · a busca não altera o lote`;
+    let last = null;
+    for (const r of matches) {
+      if (last !== r.cells[1]) {
+        last = r.cells[1];
+        holder.append(make('div', last, 'group'));
       }
-      if(state.phase!=='reload'||!reloadBoot||performance.timeOrigin+5<state.due)return;
-      reloadBoot=false;putAuto({...state,phase:'processing'});
-      history=readStore(storageKey,history);
-      if(!Array.isArray(history))throw Error('Histórico local inválido.');
-      const link=unique(all('a').filter(e=>usable(e)&&/^ver solicitacoes(?:\s*\d+)?$/.test(norm(txt(e)))),'Ver solicitações');
-      const zero=link&&/^ver solicitacoes\s*0$/.test(norm(txt(link)))&&!listTable();
-      if(!zero){
-        await $('scan').onclick();
-        if(!readAuto())return;
-        if(locked||!loadedOnce)throw Error('Não foi possível carregar a lista com segurança.');
-        if(year!==state.year)throw Error('Ano letivo diferente ou não identificado.');
-        if(snapshot.length){
-          autoDate=true;$('date').min=localDate();$('date').value=defaultDate();update();
-          await runCore(false,true);
-          if(!readAuto())return;
-          if(locked||snapshot.length||readStore(jobKey,null)?.remaining?.length)throw Error('Lote não concluído. Confira os resultados antes de reativar.');
+      const e = make('div', undefined, 'item');
+      e.append(
+        make('b', r.cells[0]),
+        make('small', r.cells[2]),
+        make('span', `${r.cells[3]} · Período ${r.cells[4]}`),
+        make(
+          'span',
+          r.reason === undefined ? 'Motivo: ainda não lido' : 'Motivo: ' + (r.reason || '(vazio)'),
+          'reason',
+        ),
+        make('small', 'Resposta: ' + expandTemplate(template, date, r)),
+      );
+      if (suite.recurrence && repeatCount(r))
+        e.append(
+          make('small', plural(repeatCount(r), 'reabertura anterior', 'reaberturas anteriores') + ' com os mesmos campos.', 'warning'),
+        );
+      holder.append(e);
+    }
+    if (!matches.length) holder.append(make('div', 'Nenhum resultado.', 'item'));
+    holder.scrollTop = 0;
+  }
+  $('reviewsearch').oninput = paintReview;
+  paintReview();
+  return new Promise((resolve, reject) => {
+    let accepted = false;
+    const done = () => {
+      dialog.removeEventListener('close', done);
+      resolve(accepted);
+    };
+    dialog.addEventListener('close', done);
+    $('reviewcancel').onclick = () => dialog.close();
+    $('reviewconfirm').onclick = () => {
+      accepted = true;
+      dialog.close();
+    };
+    try {
+      dialog.showModal();
+      $('reviewcancel').focus();
+    } catch (e) {
+      dialog.removeEventListener('close', done);
+      reject(e);
+    }
+  });
+}
+
+function record(r, status, date = '', response = '') {
+  return {
+    timestamp: new Date().toISOString(),
+    year,
+    id: r.id ?? '',
+    professor: r.cells[0],
+    escola: r.cells[1],
+    turma: r.cells[2],
+    disciplina: r.cells[3],
+    periodo: r.cells[4],
+    motivo: r.reason ?? null,
+    categoria: r.reason === undefined ? 'Não lido' : reasonCategory(r.reason),
+    resposta: response,
+    dataLimite: date,
+    status,
+  };
+}
+async function processOne(r, date, template, automatic = false) {
+  if (stopping) return false;
+  const f = await openRow(r);
+  if (automatic && !readAuto()) throw Error('Automação desativada antes do salvamento.');
+  if (
+    automatic &&
+    history.some(h => h.id === r.id && h.year === year && h.status === 'Reabertura confirmada')
+  )
+    throw Error('Este ID já foi confirmado anteriormente. Revise manualmente.');
+  if (suite.blankreason && !r.reason.trim())
+    throw Error('Motivo vazio: revisão manual necessária. Nenhum salvamento desta solicitação.');
+  if (history.some(h => h.id === r.id && h.year === year && h.status === 'Resultado pendente de confirmação'))
+    throw Error(
+      'Existe uma tentativa anterior sem confirmação para este ID. Confira manualmente antes de salvar.',
+    );
+  const option = unique(
+    [...f.situation.options].filter(o => norm(o.textContent) === 'reabrir diario' && !o.disabled),
+    'Reabrir diário',
+  );
+  if (!option) throw Error('Opção Reabrir diário não encontrada.');
+  setField(f.situation, option.value);
+  await waitFor(() => usable(f.date) && !f.date.readOnly, 'data habilitada', 5000);
+  const response = expandTemplate(template, date, r);
+  if (/\{(?:data|hoje|professor|escola|turma|disciplina|periodo|motivo|id|ano|dias)\}/.test(response))
+    throw Error('Variável de resposta não resolvida. Confira o modelo.');
+  setField(f.date, date);
+  setField(f.response, response);
+  await sleep(200);
+  const latest = formFields();
+  if (
+    !latest ||
+    latest.suffix !== f.suffix ||
+    latest.date.value !== date ||
+    latest.response.value !== response ||
+    latest.situation.value !== option.value ||
+    norm(latest.situation.selectedOptions[0]?.textContent) !== 'reabrir diario' ||
+    !latest.date.checkValidity()
+  )
+    throw Error('Campos não conferem antes de salvar.');
+  if (stopping || (automatic && !readAuto())) {
+    locked = true;
+    log('Parado antes de salvar. Feche o formulário manualmente.');
+    return false;
+  }
+  const entry = record(r, 'Resultado pendente de confirmação', date, response);
+  history.unshift(entry);
+  try {
+    await storeHistory();
+  } catch (e) {
+    history.shift();
+    throw Error(
+      'Não foi possível gravar histórico local. Nenhum clique em Salvar foi feito nesta solicitação.',
+    );
+  }
+  latest.save.click();
+  const success = await waitFor(successAlert, 'mensagem Solicitação atendida com sucesso', 25000);
+  success.ok.click();
+  await waitFor(() => !visible(success.root) && !formFields(), 'fechamento da confirmação');
+  await waitFor(
+    () => {
+      const t = listTable();
+      if (!t) return false;
+      checkYear(t);
+      return !scan(t).some(x => x.key === r.key);
+    },
+    'remoção da solicitação da lista',
+    20000,
+  );
+  entry.status = 'Reabertura confirmada';
+  entry.confirmadoEm = new Date().toISOString();
+  await storeHistory();
+  return true;
+}
+async function runCore(test, automatic = false) {
+  if (running || locked || $('review').open) return;
+  if (backupBusy) {
+    log('Aguarde a configuração ou restauração do backup.');
+    return;
+  }
+  refreshDate();
+  const date = $('date').value,
+    template = $('response').value;
+  if (!date || date < localDate() || !$('date').checkValidity()) {
+    log('Escolha uma data válida, igual ou posterior a hoje.');
+    return;
+  }
+  const rows = queue().slice(0, test ? 1 : undefined);
+  if (!rows.length) return;
+  const previousJob = readStore(jobKey, null);
+  if (automatic && previousJob?.remaining?.length) throw Error('Fila anterior exige revisão manual.');
+  if (
+    previousJob?.remaining?.length &&
+    !confirm(
+      'Há uma fila anterior não concluída. Este novo lote substituirá a fila local (não o histórico). Continuar?',
+    )
+  )
+    return;
+  const requiresReview = !automatic && (!suite.skipconfirmation || !!previousJob?.remaining?.length);
+  try {
+    if (requiresReview && !(await review(rows, date, template, test))) return;
+  } catch (e) {
+    log('Não foi possível abrir a confirmação: ' + e.message);
+    return;
+  }
+  if (date < localDate() || (autoDate && date !== defaultDate())) {
+    refreshDate();
+    log('A data mudou durante a confirmação. Revise e confirme novamente.');
+    return;
+  }
+  const initialHistoryCount = history.length;
+  job = {
+    year,
+    date,
+    template,
+    rows: rows.map(r => ({ key: r.key, cells: r.cells })),
+    remaining: rows.map(r => r.key),
+    created: new Date().toISOString(),
+  };
+  try {
+    saveJob();
+  } catch (e) {
+    log('Fila não pôde ser gravada: ' + e.message);
+    return;
+  }
+  operation = 'batch';
+  running = true;
+  stopping = false;
+  paused = false;
+  update();
+  progress(0, rows.length);
+  let n = 0;
+  log(
+    automatic
+      ? 'Iniciando reabertura automática…'
+      : requiresReview
+        ? 'Iniciando reabertura…'
+        : 'Iniciando reabertura em modo direto…',
+    true,
+  );
+  try {
+    for (const r of rows) {
+      while (paused && !stopping) await sleep(200);
+      if (stopping) break;
+      log('Abrindo: ' + r.cells[0] + ' | ' + r.cells[3]);
+      if (!(await processOne(r, date, template, automatic))) break;
+      n++;
+      job.remaining = job.remaining.filter(k => k !== r.key);
+      saveJob();
+      selected.delete(r.key);
+      snapshot = snapshot.filter(x => x.key !== r.key);
+      progress(n, rows.length);
+      render();
+      log(`${n} de ${rows.length} confirmados.`);
+      await sleep(650);
+    }
+    log(`${n} de ${rows.length} confirmados. ${stopping ? 'Interrompido.' : 'Concluído.'}`);
+  } catch (e) {
+    locked = true;
+    log(
+      `INTERROMPIDO: ${e.message}\n${plural(n, 'confirmado', 'confirmados')}. Confira o sistema e o histórico antes de recarregar. Não haverá nova tentativa automática.`,
+    );
+  } finally {
+    running = false;
+    stopping = false;
+    paused = false;
+    operation = '';
+    if (job && !job.remaining.length) {
+      try {
+        localStorage.removeItem(jobKey);
+        job = null;
+      } catch {}
+    }
+    renderFilters();
+    render();
+    renderHistory();
+    renderResume();
+    if (history.length > initialHistoryCount) {
+      finishBackup();
+      for (const f of suite.extraformats)
+        if (f !== $('backupformat').value || (!backupHandle && !$('backupauto').checked))
+          download(history, f, 'backup-completo');
+    }
+  }
+}
+$('test').onclick = () => run(true);
+$('start').onclick = () => run(false);
+// Relatórios (XLSX, CSV, TXT, MD, JSON, HTML), histórico e abas.
+function xlsx(data) {
+  const rows = [columns.map(c => c[1]), ...data.map(r => columns.map(c => cell(r, c[0])))];
+  const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
+    rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+    pkg = 'http://schemas.openxmlformats.org/package/2006/relationships',
+    head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const widths = [27, 9, 17, 34, 42, 25, 42, 10, 55, 45, 15, 33, 27, 23, 45];
+  const sheet = rows
+    .map(
+      (r, i) =>
+        `<row r="${i + 1}">${r.map((s, j) => `<c r="${String.fromCharCode(65 + j)}${i + 1}" t="inlineStr" s="${i === 0 ? 1 : 2}"><is><t xml:space="preserve">${xml(s.slice(0, 32767))}</t></is></c>`).join('')}</row>`,
+    )
+    .join('');
+  return zip({
+    '[Content_Types].xml':
+      head +
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
+    '_rels/.rels':
+      head +
+      `<Relationships xmlns="${pkg}"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    'xl/workbook.xml':
+      head +
+      `<workbook xmlns="${ns}" xmlns:r="${rel}"><sheets><sheet name="Solicitações" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels':
+      head +
+      `<Relationships xmlns="${pkg}"><Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${rel}/styles" Target="styles.xml"/></Relationships>`,
+    'xl/styles.xml':
+      head +
+      `<styleSheet xmlns="${ns}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF23335D"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
+    'xl/worksheets/sheet1.xml':
+      head +
+      `<worksheet xmlns="${ns}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="16"/><cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sheet}</sheetData><autoFilter ref="A1:O${rows.length}"/></worksheet>`,
+  });
+}
+function reportBlob(data, format, kind) {
+  let blob;
+  const header = columns.map(c => c[1]),
+    rows = data.map(r => columns.map(c => cell(r, c[0])));
+  const textBlob = (s, m = 'text/plain') => new Blob(['\ufeff', s], { type: m + ';charset=utf-8' });
+  if (format === 'xlsx') blob = xlsx(data);
+  else if (format === 'json') blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  else if (format === 'csv') {
+    blob = textBlob([header, ...rows].map(r => r.map(csvCell).join(';')).join('\r\n'), 'text/csv');
+  } else if (format === 'md') {
+    blob = textBlob(
+      '# BobbyEduc — ' +
+        kind +
+        '\n\n| ' +
+        header.join(' | ') +
+        ' |\n| ' +
+        header.map(() => '---').join(' | ') +
+        ' |\n' +
+        rows.map(r => '| ' + r.map(mdCell).join(' | ') + ' |').join('\n'),
+    );
+  } else if (format === 'html') {
+    blob = textBlob(
+      '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>BobbyEduc — Relatório</title><style>body{font:14px system-ui;margin:24px;color:#172554}table{border-collapse:collapse}td,th{padding:9px;border:1px solid #ccd5e2;vertical-align:top;white-space:pre-wrap}th{background:#23335d;color:white}tr:nth-child(even){background:#f5f7fb}</style><h1>BobbyEduc — ' +
+        xml(kind) +
+        '</h1><table><thead><tr>' +
+        header.map(x => '<th>' + xml(x) + '</th>').join('') +
+        '</tr></thead><tbody>' +
+        rows.map(r => '<tr>' + r.map(x => '<td>' + xml(x) + '</td>').join('') + '</tr>').join('') +
+        '</tbody></table></html>',
+      'text/html',
+    );
+  } else
+    blob = textBlob(
+      'BOBBYEDUC — ' +
+        kind.toUpperCase() +
+        '\n' +
+        rows
+          .map((r, i) => '\n' + (i + 1) + '.\n' + r.map((v, j) => header[j] + ': ' + v).join('\n'))
+          .join('\n--------------------\n'),
+    );
+  return blob;
+}
+function download(data, format, kind) {
+  if (!data.length) {
+    log('Não há registros para exportar.');
+    return;
+  }
+  const blob = reportBlob(data, format, kind);
+  const url = URL.createObjectURL(blob),
+    a = document.createElement('a');
+  a.href = url;
+  a.download = `BobbyEduc-${kind}-${localDate()}-${Date.now()}.${format}`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  log(`${plural(data.length, 'registro exportado', 'registros exportados')} em ${format.toUpperCase()}.`);
+}
+function historyFiltered() {
+  const terms = norm($('historysearch').value).split(' ').filter(Boolean);
+  return history.filter(r => {
+    const hay = norm([...Object.values(r), reasonCategory(r.motivo)].join(' '));
+    return (
+      terms.every(t => hay.includes(t)) &&
+      (!$('histstatus').value || r.status === $('histstatus').value) &&
+      inPeriod(r, $('histperiod').value) &&
+      (!$('histcategory').value || reasonCategory(r.motivo) === $('histcategory').value)
+    );
+  });
+}
+function renderHistory() {
+  const rows = historyFiltered();
+  $('historycount').textContent =
+    `${rows.length} de ${history.length} operações · ${history.filter(r => r.status === 'Reabertura confirmada').length} confirmadas`;
+  $('historyitems').replaceChildren();
+  const pages = Math.max(1, Math.ceil(rows.length / 50));
+  historyPage = Math.min(historyPage, pages - 1);
+  $('histpage').textContent = `${historyPage + 1}/${pages}`;
+  $('histprev').disabled = historyPage === 0;
+  $('histnext').disabled = historyPage >= pages - 1;
+  for (const r of rows.slice(historyPage * 50, (historyPage + 1) * 50)) {
+    const e = make('div', undefined, 'item historyrow');
+    e.append(
+      make('b', r.professor + ' · ' + r.status),
+      make('small', `${r.escola} · ${r.turma} · ${r.disciplina} · P${r.periodo} · ID ${r.id}`),
+      make(
+        'small',
+        `${new Date(r.timestamp).toLocaleString('pt-BR')} · Limite: ${brDate(r.dataLimite || '')}`,
+      ),
+      make('span', 'Motivo: ' + (r.motivo ?? '[Não lido]'), 'reason'),
+      make('small', 'Resposta: ' + r.resposta),
+      make('small', 'Categoria sugerida: ' + reasonCategory(r.motivo)),
+    );
+    if (r.observacao) e.append(make('span', 'Observação interna: ' + r.observacao, 'reason'));
+    const note = make('button', 'Editar observação');
+    iconLabel(note, 'edit');
+    note.disabled = running || exclusive;
+    note.onclick = () => editNote(r);
+    e.append(note);
+    $('historyitems').append(e);
+  }
+  if (!rows.length) $('historyitems').append(make('div', 'Nenhum registro.', 'item'));
+  update();
+}
+$('historysearch').oninput = () => {
+  historyPage = 0;
+  renderHistory();
+};
+$('histstatus').onchange =
+  $('histperiod').onchange =
+  $('histcategory').onchange =
+    () => {
+      historyPage = 0;
+      renderHistory();
+    };
+$('histprev').onclick = () => {
+  historyPage--;
+  renderHistory();
+};
+$('histnext').onclick = () => {
+  historyPage++;
+  renderHistory();
+};
+$('histprint').onclick = () => printReport(historyFiltered());
+$('historyexport').onclick = () => download(historyFiltered(), $('historyformat').value, 'historico');
+$('historyclear').onclick = async () => {
+  if (backupHandle || backupBusy) {
+    alert(
+      'Desvincule o arquivo de backup antes de limpar o histórico local. O arquivo externo será preservado.',
+    );
+    return;
+  }
+  if (!running && confirm('Excluir todo o histórico local? Exporte antes.')) {
+    const old = history;
+    history = [];
+    try {
+      await storeHistory();
+      renderHistory();
+    } catch (e) {
+      history = old;
+      log('Falha ao apagar histórico.');
+    }
+  }
+};
+$('export').onclick = () => {
+  const s = $('scope').value,
+    rows = s === 'all' ? snapshot : s === 'selected' ? queue() : filtered();
+  download(
+    rows.map(r => record(r, 'Pendente (lista carregada)')),
+    $('format').value,
+    'pendentes',
+  );
+};
+function tab(view) {
+  for (const [id, buttonId] of [
+    ['work', 'tabwork'],
+    ['history', 'tabhistory'],
+    ['dashboard', 'tabdashboard'],
+    ['settings', 'tabsettings'],
+  ]) {
+    $(id).hidden = id !== view;
+    $(buttonId).classList.toggle('active', id === view);
+    $(buttonId).setAttribute('aria-selected', String(id === view));
+    $(buttonId).tabIndex = id === view ? 0 : -1;
+  }
+  $('main').scrollTop = 0;
+  if (view === 'history') renderHistory();
+  if (view === 'dashboard') renderDashboard();
+}
+// Arrow keys, Home and End move between tabs (WAI-ARIA tabs pattern, automatic activation).
+const tabOrder = ['work', 'history', 'dashboard', 'settings'];
+shadow.querySelector('.tabs').addEventListener('keydown', e => {
+  const i = tabOrder.findIndex(v => !$(v).hidden);
+  const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabOrder.length - 1 }[e.key];
+  if (next === undefined) return;
+  e.preventDefault();
+  const view = tabOrder[(next + tabOrder.length) % tabOrder.length];
+  tab(view);
+  $('tab' + view).focus();
+});
+$('tabwork').onclick = () => tab('work');
+$('tabhistory').onclick = () => tab('history');
+$('tabdashboard').onclick = () => tab('dashboard');
+$('tabsettings').onclick = () => tab('settings');
+// Backup em arquivo vinculado, downloads cumulativos e restauração JSON.
+// Backup: handle persistido no IndexedDB; relatórios gerados a partir do histórico completo.
+const backupKey = 'bobbyeduc.reabertura.v2.backupPrefs';
+const backupFormats = { xlsx: 'Excel', csv: 'CSV', txt: 'TXT', md: 'Markdown', json: 'JSON', html: 'HTML' };
+let directSupported = typeof window.showDirectoryPicker === 'function';
+let backupPrefs = readStore(backupKey, {});
+if (!backupPrefs || typeof backupPrefs !== 'object') backupPrefs = {};
+$('backupformat').value = Object.hasOwn(backupFormats, backupPrefs.format) ? backupPrefs.format : 'xlsx';
+$('backupauto').checked = !!backupPrefs.auto;
+let backupHandle = null,
+  backupBusy = true,
+  backupWriting = false,
+  backupDirty = false,
+  backupReady = false,
+  backupNeedsPermission = false,
+  backupPermissionState = 'unknown';
+let backupQueue = Promise.resolve();
+const backupStatus = m => {
+  $('backupstatus').textContent = m;
+};
+function browserFamily() {
+  const ua = navigator.userAgent;
+  if (/Waterfox/i.test(ua)) return 'Waterfox';
+  if (/Firefox|Gecko\//i.test(ua) && !/Chrome|Chromium|Safari/i.test(ua))
+    return 'Firefox / Gecko (pode ser Waterfox)';
+  if (navigator.brave) return 'Brave';
+  if (/Edg\//.test(ua)) return 'Edge';
+  if (/OPR\//.test(ua)) return 'Opera';
+  if (/Vivaldi/.test(ua)) return 'Vivaldi';
+  if (/Chrome|Chromium/.test(ua)) return 'Chrome / Chromium';
+  if (/Safari/.test(ua)) return 'Safari';
+  return 'Navegador não identificado';
+}
+function diagnoseBackup() {
+  directSupported = typeof window.showDirectoryPicker === 'function';
+  const family = browserFamily();
+  $('backupbrowser').textContent =
+    family +
+    ' · ' +
+    (directSupported
+      ? 'Seletor detectado; a gravação ainda precisa ser autorizada e testada.'
+      : 'Seletor de pasta indisponível.');
+  $('backupdiagnostic').textContent =
+    'Contexto seguro: ' +
+    (window.isSecureContext ? 'sim' : 'não') +
+    '\nSeletor de pasta: ' +
+    (directSupported ? 'disponível' : 'indisponível') +
+    '\nHistórico local: ' +
+    plural(history.length, 'registro', 'registros') +
+    ' (' +
+    historyStore.backend +
+    ')\nVínculo: ' +
+    (backupHandle ? 'arquivo vinculado' : 'nenhum arquivo vinculado') +
+    '\nEste diagnóstico não lê nem escreve arquivos externos.';
+  if (/Gecko|Waterfox/.test(family)) $('helpgecko').open = true;
+  else if (family === 'Brave') $('helpbrave').open = true;
+  else if (/Chrom|Edge|Opera|Vivaldi/.test(family)) $('helpchromium').open = true;
+  else $('helpfallback').open = true;
+  backupControls();
+}
+function backupError(prefix, e) {
+  const raw = String(e?.message || e || 'Erro desconhecido');
+  let hint = 'Confira as permissões ou use o download cumulativo.';
+  let help = 'helpfallback';
+  if (/no such native application|webext\.fsa\.app|native messaging/i.test(raw)) {
+    hint =
+      'Instale ou verifique o registro do aplicativo auxiliar da extensão File System Access e reinicie o navegador.';
+    help = 'helpgecko';
+  } else if (/clone|queryPermission.*not a function|createWritable.*not a function/i.test(raw)) {
+    hint =
+      'O vínculo pode não ser restaurável neste navegador. Use download cumulativo ou desvincule e escolha uma nova pasta.';
+    help = 'helpgecko';
+  } else if (/NotAllowedError|SecurityError/.test(e?.name || '')) {
+    hint = 'Acesso negado ou bloqueado. Revise a permissão do site, ou use download cumulativo.';
+  }
+  backupStatus(prefix + ': ' + raw + '. ' + hint + ' Histórico local preservado.');
+  $('backuphelp').open = true;
+  $(help).open = true;
+  diagnoseBackup();
+}
+$('backupcheck').onclick = diagnoseBackup;
+
+function backupControls() {
+  $('backupchoose').disabled = !!backupHandle || !directSupported || running || backupBusy || backupWriting;
+  $('backupsync').disabled = !backupHandle || running || backupBusy || backupWriting;
+  const needsAuth = backupNeedsPermission || ['prompt', 'denied'].includes(backupPermissionState);
+  iconLabel(
+    $('backupsync'),
+    needsAuth ? 'unlock' : 'refresh',
+    needsAuth ? 'Autorizar acesso ao arquivo' : 'Atualizar arquivo',
+  );
+  $('backupdisconnect').disabled = !backupHandle || running || backupBusy || backupWriting;
+  $('backupformat').disabled = !!backupHandle || running || backupBusy;
+  $('backupauto').disabled = !!backupHandle || running || backupBusy;
+  for (const id of ['backupdownload', 'backupjson', 'backupimport']) $(id).disabled = running || backupBusy;
+}
+function saveBackupPrefs() {
+  try {
+    localStorage.setItem(
+      backupKey,
+      JSON.stringify({ format: $('backupformat').value, auto: $('backupauto').checked }),
+    );
+  } catch (e) {
+    backupStatus('Não foi possível guardar a preferência: ' + e.message);
+  }
+}
+function backupDB() {
+  return new Promise((res, rej) => {
+    const req = indexedDB.open('bobbyeduc-reabertura-backup', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('settings');
+    req.onsuccess = () => res(req.result);
+    req.onerror = () => rej(req.error);
+    req.onblocked = () => rej(Error('Banco de backup bloqueado'));
+  });
+}
+async function backupDBAction(mode, action) {
+  const db = await backupDB();
+  try {
+    return await new Promise((res, rej) => {
+      const tx = db.transaction('settings', mode);
+      const req = action(tx.objectStore('settings'));
+      tx.oncomplete = () => res(req.result);
+      tx.onerror = () => rej(tx.error);
+      tx.onabort = () => rej(tx.error || Error('Transação cancelada'));
+    });
+  } finally {
+    db.close();
+  }
+}
+function setHandle(h) {
+  return backupDBAction('readwrite', s =>
+    h ? s.put({ handle: h, format: $('backupformat').value }, 'file') : s.delete('file'),
+  );
+}
+function getHandle() {
+  return backupDBAction('readonly', s => s.get('file'));
+}
+// Uma única fila de escrita. Se chegar outro registro durante a escrita, regrava com o estado mais recente.
+function scheduleBackup() {
+  if (!backupReady || !backupHandle) return;
+  backupDirty = true;
+  if (backupWriting) return;
+  backupWriting = true;
+  backupControls();
+  const target = backupHandle;
+  backupQueue = backupQueue
+    .then(async () => {
+      while (backupDirty && target === backupHandle) {
+        backupDirty = false;
+        try {
+          backupPermissionState = await target.queryPermission({ mode: 'readwrite' });
+          if (backupPermissionState !== 'granted') {
+            backupNeedsPermission = true;
+            backupDirty = true;
+            backupStatus(
+              'Arquivo ' +
+                target.name +
+                ' · autorização necessária. Clique em Autorizar acesso ao arquivo. No Chrome/Brave, escolha Permitir em todas as visitas se disponível. Histórico local preservado.',
+            );
+            break;
+          }
+          backupNeedsPermission = false;
+          const blob = reportBlob(history.slice(), $('backupformat').value, 'historico');
+          const count = history.length;
+          const w = await target.createWritable();
+          try {
+            await w.write(blob);
+            await w.close();
+          } catch (e) {
+            try {
+              await w.abort();
+            } catch {}
+            throw e;
+          }
+          backupStatus(
+            `${target.name} · backup automático ativo · ${plural(count, 'registro', 'registros')} · atualizado às ${new Date().toLocaleString('pt-BR')}`,
+          );
+        } catch (e) {
+          backupDirty = true;
+          backupNeedsPermission = true;
+          backupError('Backup não atualizado', e);
+          break;
         }
       }
-      if(!readAuto())return;
-      const due=Date.now()+state.interval;
-      if(!Number.isSafeInteger(due))throw Error('Intervalo fora da capacidade numérica do navegador.');
-      putAuto({...state,phase:'waiting',due});
-      log(zero||!snapshot.length?'Ciclo automático concluído. Próxima verificação em '+durationText(state.interval)+'.':'Ciclo automático concluído.',true);
-    });}catch(e){stopAuto('Automação interrompida: '+e.message);}finally{exclusive=false;update();}
+    })
+    .finally(() => {
+      backupWriting = false;
+      backupControls();
+    });
+}
+// Retry pending local writes on returning to the tab, without requesting permission or showing a prompt.
+function recoverBackup() {
+  if (
+    document.visibilityState === 'visible' &&
+    backupReady &&
+    backupHandle &&
+    backupDirty &&
+    !backupBusy &&
+    !backupWriting
+  )
+    scheduleBackup();
+}
+window.addEventListener('focus', recoverBackup, { passive: true });
+document.addEventListener('visibilitychange', recoverBackup);
+function finishBackup() {
+  if (backupHandle) {
+    scheduleBackup();
+    return;
   }
-  window.addEventListener('storage',e=>{if(e.key===autoKey&&autoToken&&!readAuto())stopAuto('Automação desativada ou transferida para outra aba.');});
-  setInterval(autoTick,1000);
+  if ($('backupauto').checked && history.length) {
+    try {
+      download(history, $('backupformat').value, 'backup-completo');
+      backupStatus('Download de cópia cumulativa solicitado. Confira a pasta de downloads.');
+    } catch (e) {
+      backupStatus('Falha no download: ' + e.message);
+    }
+  }
+}
+$('backupformat').onchange = saveBackupPrefs;
+$('backupauto').onchange = saveBackupPrefs;
+$('backupchoose').onclick = async () => {
+  if (backupBusy || running || backupWriting) return;
+  backupBusy = true;
+  backupControls();
+  try {
+    const folder = await window.showDirectoryPicker({ mode: 'readwrite', id: 'bobbyeduc-backup' });
+    const ext = $('backupformat').value;
+    const name = `BobbyEduc-historico-${localDate()}-${crypto.randomUUID().slice(0, 12)}.${ext}`;
+    const h = await folder.getFileHandle(name, { create: true });
+    await setHandle(h);
+    backupHandle = h;
+    backupNeedsPermission = false;
+    $('backupauto').checked = false;
+    saveBackupPrefs();
+    backupStatus('Arquivo vinculado: ' + h.name);
+    scheduleBackup();
+  } catch (e) {
+    if (e.name !== 'AbortError') backupError('Não foi possível vincular', e);
+  } finally {
+    backupBusy = false;
+    backupControls();
+  }
+};
+$('backupsync').onclick = async () => {
+  if (!backupHandle || backupBusy || running || backupWriting) return;
+  backupBusy = true;
+  backupControls();
+  try {
+    const target = backupHandle;
+    let p = await target.queryPermission({ mode: 'readwrite' });
+    if (p !== 'granted') p = await target.requestPermission({ mode: 'readwrite' });
+    backupPermissionState = p;
+    if (p !== 'granted') {
+      backupNeedsPermission = true;
+      backupDirty = true;
+      backupStatus('Permissão não concedida. Histórico local preservado.');
+      return;
+    }
+    backupNeedsPermission = false;
+    scheduleBackup();
+  } catch (e) {
+    backupError('Não foi possível autorizar', e);
+  } finally {
+    backupBusy = false;
+    backupControls();
+  }
+};
+$('backupdisconnect').onclick = async () => {
+  if (!backupHandle || running || backupBusy || backupWriting) return;
+  backupBusy = true;
+  backupControls();
+  try {
+    await setHandle(null);
+    backupHandle = null;
+    backupDirty = false;
+    backupNeedsPermission = false;
+    backupPermissionState = 'unknown';
+    backupStatus('Arquivo desvinculado. A cópia existente não foi apagada.');
+  } catch (e) {
+    backupStatus('Não foi possível desvincular: ' + e.message);
+  } finally {
+    backupBusy = false;
+    backupControls();
+  }
+};
+$('backupdownload').onclick = () => {
+  download(history, $('backupformat').value, 'backup-completo');
+};
+$('backupjson').onclick = () => download(history, 'json', 'backup-restauravel');
+$('backupimport').onclick = () => {
+  if (!running && !backupBusy) $('backupfile').click();
+};
+$('backupfile').onchange = async () => {
+  const file = $('backupfile').files[0];
+  $('backupfile').value = '';
+  if (!file || running || backupBusy) return;
+  backupBusy = true;
+  backupControls();
+  try {
+    if (file.size > 25 * 1024 * 1024) throw Error('Arquivo maior que 25 MB.');
+    const rows = validateImport(JSON.parse((await file.text()).replace(/^\uFEFF/, '')));
+    const merged = mergeHistory(history, rows),
+      { added, upgraded } = merged;
+    if (
+      !confirm(
+        `Importar ${plural(added, 'novo registro', 'novos registros')} e atualizar ${plural(upgraded, 'confirmação', 'confirmações')}? Nenhum registro existente será excluído.`,
+      )
+    )
+      return;
+    const old = history;
+    history = merged.list;
+    try {
+      await storeHistory();
+    } catch (e) {
+      history = old;
+      throw e;
+    }
+    renderHistory();
+    backupStatus(`Restauração concluída: ${plural(added, 'novo', 'novos')}, ${plural(upgraded, 'atualizado', 'atualizados')}.`);
+  } catch (e) {
+    backupStatus('Importação não realizada: ' + e.message);
+  } finally {
+    backupBusy = false;
+    backupControls();
+  }
+};
+async function initBackup() {
+  try {
+    if (directSupported) {
+      const saved = await getHandle();
+      if (saved?.handle && Object.hasOwn(backupFormats, saved.format)) {
+        const restored = saved.handle;
+        const parsed =
+          typeof restored.createWritable === 'function'
+            ? restored
+            : typeof window.__FILE_SYSTEM_TOOLS__?.parseHandle === 'function'
+              ? await window.__FILE_SYSTEM_TOOLS__.parseHandle(restored)
+              : restored;
+        if (typeof parsed?.createWritable !== 'function' || typeof parsed?.queryPermission !== 'function')
+          throw Error('Vínculo restaurado sem métodos createWritable/queryPermission (clone incompatível)');
+        backupHandle = parsed;
+        $('backupformat').value = saved.format;
+        $('backupauto').checked = false;
+        if (!history.length) {
+          const oldName = backupHandle.name;
+          backupHandle = null;
+          await setHandle(null);
+          backupStatus(
+            'Histórico local vazio. Arquivo anterior preservado: ' +
+              oldName +
+              '. Restaure um JSON ou vincule nova pasta.',
+          );
+        } else backupStatus('Arquivo vinculado: ' + backupHandle.name);
+      } else backupStatus('Nenhum arquivo vinculado. Escolha uma pasta ou baixe uma cópia.');
+    } else
+      backupStatus(
+        'Este navegador não permite vincular uma pasta. Use cópias automáticas por download ou exportação manual.',
+      );
+  } catch (e) {
+    backupError('Não foi possível recuperar a configuração', e);
+  } finally {
+    backupBusy = false;
+    backupReady = true;
+    diagnoseBackup();
+    if (backupHandle && history.length) scheduleBackup();
+  }
+}
+// Modelos, regras, painel de indicadores, impressão, retomada, aparência e ajustes.
+// Suite v3: optional management tools, not prerequisites for reopening.
+function expandTemplate(template, date, r) {
+  return fillTemplate(template, { date, today: localDate(), cells: r?.cells, reason: r?.reason, id: r?.id, year });
+}
+function sameDiary(h, r) {
+  return (
+    (!year || h.year === year) &&
+    [h.professor, h.escola, h.turma, h.disciplina, h.periodo].every((v, i) => norm(v) === norm(r.cells[i]))
+  );
+}
+// Confirmed reopenings per diary (five table fields), rebuilt only when the history changes.
+let repeatCache = { version: -1, byYear: new Map(), any: new Map() };
+function repeatCount(r) {
+  if (repeatCache.version !== historyVersion) {
+    const byYear = new Map(),
+      any = new Map();
+    for (const h of history) {
+      if (h.status !== 'Reabertura confirmada') continue;
+      const k = JSON.stringify([h.professor, h.escola, h.turma, h.disciplina, h.periodo].map(norm));
+      any.set(k, (any.get(k) || 0) + 1);
+      const ky = h.year + '|' + k;
+      byYear.set(ky, (byYear.get(ky) || 0) + 1);
+    }
+    repeatCache = { version: historyVersion, byYear, any };
+  }
+  const k = JSON.stringify(r.cells.slice(0, 5).map(norm));
+  return (year ? repeatCache.byYear.get(year + '|' + k) : repeatCache.any.get(k)) || 0;
+}
+async function editNote(r) {
+  if (running || exclusive || backupBusy) return;
+  const value = prompt('Observação interna (não é enviada ao BobbyEduc):', r.observacao || '');
+  if (value === null) return;
+  const old = r.observacao;
+  r.observacao = value.slice(0, 4000);
+  try {
+    await storeHistory();
+    renderHistory();
+  } catch (e) {
+    r.observacao = old;
+    log('Não foi possível salvar observação: ' + e.message);
+  }
+}
+function inPeriod(r, period) {
+  if (period === 'all') return true;
+  const d = new Date(r.timestamp);
+  if (!Number.isFinite(+d)) return false;
+  const today = new Date();
+  if (period === 'month') return d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth();
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - 6);
+  cutoff.setHours(0, 0, 0, 0);
+  return d >= cutoff && d <= today;
+}
+function renderDashboard() {
+  const rows = history.filter(r => inPeriod(r, $('dashperiod').value)),
+    ok = rows.filter(r => r.status === 'Reabertura confirmada'),
+    uncertain = rows.filter(r => r.status === 'Resultado pendente de confirmação');
+  const stats = $('dashstats');
+  stats.replaceChildren();
+  const metrics = [
+    ['Confirmadas', ok.length],
+    ['Professores', new Set(ok.map(r => norm(r.professor))).size],
+    ['Escolas', new Set(ok.map(r => norm(r.escola))).size],
+    ['Na lista', snapshot.length],
+    ['Sem confirmação', uncertain.length],
+    ['Tempo manual estimado', Math.round((ok.length * suite.seconds) / 60) + ' min'],
+  ];
+  for (const [label, value] of metrics) {
+    const item = make('div');
+    item.append(make('small', label), make('b', String(value)));
+    stats.append(item);
+  }
+  function bars(root, data, label) {
+    root.replaceChildren(make('h3', label));
+    const max = Math.max(1, ...data.map(x => x[1]));
+    for (const [name, n] of data) {
+      const row = make('div', undefined, 'row'),
+        bar = make('div', undefined, 'dashbar'),
+        fill = make('i');
+      fill.style.width = (100 * n) / max + '%';
+      bar.append(fill);
+      row.append(make('small', name), make('b', String(n)), bar);
+      root.append(row);
+    }
+    if (!data.length) root.append(make('small', 'Sem dados no período.'));
+  }
+  function group(key) {
+    const m = new Map();
+    for (const r of ok) {
+      const k = key(r);
+      m.set(k, (m.get(k) || 0) + 1);
+    }
+    return [...m];
+  }
+  bars(
+    $('dashchart'),
+    group(r => new Date(r.timestamp).toLocaleDateString('pt-BR'))
+      .sort((a, b) => a[0].split('/').reverse().join('').localeCompare(b[0].split('/').reverse().join('')))
+      .slice(-14),
+    'Últimos dias com registros',
+  );
+  bars(
+    $('dashrank'),
+    group(r => r.escola || 'Não identificada')
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8),
+    'Escolas · maiores volumes',
+  );
+  bars(
+    $('dashteachers'),
+    group(r => r.professor || 'Não identificado')
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8),
+    'Professores · maiores volumes',
+  );
+  bars(
+    $('dashreasons'),
+    group(r => reasonCategory(r.motivo)).sort((a, b) => b[1] - a[1]),
+    'Categorias de motivo (heurística)',
+  );
+}
+$('dashperiod').onchange = renderDashboard;
+function printReport(rows) {
+  if (!rows.length) {
+    log('Sem registros para imprimir.');
+    return;
+  }
+  const w = window.open('', '_blank');
+  if (!w) {
+    log('Permita o popup de impressão ou exporte HTML.');
+    return;
+  }
+  try {
+    w.opener = null;
+    const d = w.document;
+    d.title = 'BobbyEduc — Histórico';
+    const style = d.createElement('style');
+    style.textContent =
+      'body{font:12px system-ui;color:#111827;margin:24px}article{break-inside:avoid;border-bottom:1px solid #bbb;padding:10px 0}p{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}h1{font-size:20px}@media print{button{display:none}}';
+    d.head.append(style);
+    const h = d.createElement('h1');
+    h.textContent = 'BobbyEduc — Histórico (' + rows.length + ')';
+    d.body.append(h);
+    const button = d.createElement('button');
+    button.textContent = 'Imprimir / Salvar como PDF';
+    button.onclick = () => w.print();
+    d.body.append(button);
+    for (const r of rows) {
+      const a = d.createElement('article');
+      for (const [k, label] of columns) {
+        const p = d.createElement('p');
+        p.textContent = label + ': ' + cell(r, k);
+        a.append(p);
+      }
+      d.body.append(a);
+    }
+  } catch (e) {
+    w.close();
+    log('Impressão indisponível: ' + e.message);
+  }
+}
+function saveJob() {
+  localStorage.setItem(jobKey, JSON.stringify(job));
+}
+function renderResume() {
+  job = readStore(jobKey, null);
+  const valid = job && Array.isArray(job.remaining) && Array.isArray(job.rows) && job.remaining.length;
+  $('resumearea').hidden = !valid;
+  if (valid)
+    $('resumetext').textContent =
+      `Lote anterior: ${plural(job.remaining.length, 'solicitação restante', 'solicitações restantes')}. Confira antes de retomar. Tentativas incertas exigem revisão manual.`;
+}
+$('resumedismiss').onclick = () => {
+  if (running) return;
+  if (confirm('Descartar a fila local? O histórico e os diários não serão alterados.')) {
+    localStorage.removeItem(jobKey);
+    renderResume();
+  }
+};
+$('resumebtn').onclick = async () => {
+  if (running) return;
+  const saved = readStore(jobKey, null);
+  if (!saved || !Array.isArray(saved.remaining)) return;
+  await $('scan').onclick();
+  if (locked) return;
+  if (!saved.year || saved.year !== year) {
+    log('Ano do lote anterior não pôde ser conferido. Retome manualmente.');
+    return;
+  }
+  const remaining = new Set(saved.remaining);
+  selected = new Set(
+    snapshot
+      .filter(
+        r =>
+          remaining.has(r.key) &&
+          !history.some(h => h.status === 'Resultado pendente de confirmação' && sameDiary(h, r)),
+      )
+      .map(r => r.key),
+  );
+  if (typeof saved.date === 'string' && saved.date >= localDate()) {
+    $('date').value = saved.date;
+    autoDate = false;
+  }
+  if (typeof saved.template === 'string') $('response').value = saved.template;
+  render();
+  log(
+    'Restantes selecionadas. Confira a data e confirme um novo lote. Registros ausentes e tentativas incertas não foram selecionados.',
+  );
+};
+async function run(test) {
+  if (readAuto() || exclusive || running || $('review').open) return;
+  exclusive = true;
+  try {
+    if (!navigator.locks?.request) {
+      log('Este navegador não oferece trava entre abas. Use uma única aba; confirme para continuar.');
+      if (
+        !confirm(
+          'Não foi possível verificar outras abas. Confirma que apenas esta aba está executando a automação?',
+        )
+      )
+        return;
+      await reloadHistory();
+      await runCore(test);
+      return;
+    }
+    await navigator.locks.request('bobbyeduc-reabertura-write', { ifAvailable: true }, async lock => {
+      if (!lock) {
+        log('Outra aba está processando um lote.');
+        return;
+      }
+      await reloadHistory();
+      await runCore(test);
+    });
+  } catch (e) {
+    log('Execução não iniciada: ' + e.message);
+  } finally {
+    exclusive = false;
+    update();
+  }
+}
+window.addEventListener('storage', e => {
+  if (!running && !exclusive && e.key === storageKey && historyStore.backend === 'localStorage') {
+    history = readStore(storageKey, []);
+    if (!Array.isArray(history)) history = [];
+    historyVersion++;
+    renderHistory();
+    if (!$('dashboard').hidden) renderDashboard();
+  }
+  if (!running && !exclusive && e.key === jobKey) renderResume();
+});
+const media = matchMedia('(prefers-color-scheme: dark)');
+function applyAppearance() {
+  $('panel').classList.toggle(
+    'dark',
+    suite.themechoice === 'dark' || (suite.themechoice === 'auto' && media.matches),
+  );
+  $('panel').classList.toggle('compact', suite.compact);
+  $('theme').replaceChildren(uiIcon($('panel').classList.contains('dark') ? 'sun' : 'moon'));
+  $('panelwidthvalue').textContent = suite.panelwidth + ' px';
+  fitViewport();
+}
+$('panelwidth').oninput = () => {
+  $('panelwidthvalue').textContent = $('panelwidth').value + ' px';
+};
+$('dockreset').onclick = () => {
+  suite.drag = null;
+  saveSuite();
+  fitViewport();
+};
+media.addEventListener?.('change', applyAppearance);
+const boolSettings = [
+    'autoload',
+    'skipconfirmation',
+    'monitor',
+    'sound',
+    'weekend',
+    'blankreason',
+    'recurrence',
+    'compact',
+    'notify',
+  ],
+  numericSettings = ['monitorinterval', 'defaultdays', 'seconds', 'panelwidth'];
+function fillSettings() {
+  $('autoevery').value = suite.autoevery;
+  $('autounit').value = suite.autounit;
+  autoIntervalUI();
+  for (const k of boolSettings) $(k).checked = suite[k];
+  for (const k of [...numericSettings, 'themechoice', 'dock']) $(k).value = suite[k];
+  applyAppearance();
+  paintModels();
+  paintProfiles();
+  paintRules();
+  paintExtras();
+}
+for (const k of [...boolSettings, ...numericSettings, 'themechoice', 'dock'])
+  $(k).onchange = () => {
+    const prev = suite[k];
+    if (
+      k === 'skipconfirmation' &&
+      $(k).checked &&
+      !prev &&
+      !confirm(
+        'Ativar modo direto? Clicar em Reabrir ou Testar 1 iniciará alterações reais imediatamente, sem o popup de confirmação. Você pode desativar esta opção a qualquer momento.',
+      )
+    ) {
+      $(k).checked = false;
+      return;
+    }
+    suite = validSettings({
+      ...suite,
+      [k]: boolSettings.includes(k)
+        ? $(k).checked
+        : numericSettings.includes(k)
+          ? Number($(k).value)
+          : $(k).value,
+    });
+    if (k === 'dock') suite.drag = null;
+    saveSuite();
+    applyAppearance();
+    if ((k === 'weekend' || k === 'defaultdays') && autoDate) $('date').value = defaultDate();
+    $(k)[boolSettings.includes(k) ? 'checked' : 'value'] = suite[k];
+    render();
+  };
+function editableList(root, items, title, remove, apply) {
+  root.replaceChildren();
+  items.forEach((item, i) => {
+    const row = make('div', undefined, 'row');
+    row.append(make('span', title(item)));
+    if (apply) {
+      const b = make('button', 'Usar');
+      iconLabel(b, 'check');
+      b.onclick = () => {
+        if (!running) apply(item);
+      };
+      row.append(b);
+    }
+    const del = make('button', 'Excluir');
+    iconLabel(del, 'trash');
+    del.onclick = () => {
+      if (!running) remove(i);
+    };
+    row.append(del);
+    root.append(row);
+  });
+}
+function paintModels() {
+  const pick = $('templatepick');
+  pick.replaceChildren();
+  const placeholder = make('option', 'Escolher modelo');
+  placeholder.value = '';
+  pick.append(placeholder);
+  suite.models.forEach((m, i) => {
+    const o = make('option', m.name);
+    o.value = String(i);
+    pick.append(o);
+  });
+  editableList(
+    $('modelitems'),
+    suite.models,
+    m => m.name,
+    i => {
+      suite.models.splice(i, 1);
+      saveSuite();
+      paintModels();
+    },
+    m => {
+      $('response').value = m.text;
+      savePrefs();
+      update();
+      tab('work');
+    },
+  );
+}
+$('modelsav').onclick = () => {
+  const name = $('modelname').value.trim(),
+    text = $('modeltext').value;
+  if (!name || !text) return;
+  suite.models = suite.models.filter(m => norm(m.name) !== norm(name));
+  suite.models.push({ name: name.slice(0, 100), text: text.slice(0, 4000) });
+  saveSuite();
+  paintModels();
+  $('modelname').value = '';
+  $('modeltext').value = '';
+};
+$('templatepick').onchange = () => {
+  if ($('templatepick').value === '') return;
+  const m = suite.models[+$('templatepick').value];
+  if (m) {
+    $('response').value = m.text;
+    savePrefs();
+    update();
+  }
+};
+function paintProfiles() {
+  editableList(
+    $('profileitems'),
+    suite.profiles,
+    p => p.name,
+    i => {
+      suite.profiles.splice(i, 1);
+      saveSuite();
+      paintProfiles();
+    },
+    p => {
+      p.filters.forEach((f, i) => {
+        filters[i].clear();
+        for (const k of filterValues(i).keys()) if (f === null || f.includes(k)) filters[i].add(k);
+      });
+      $('search').value = p.search;
+      renderFilters();
+      render();
+      tab('work');
+    },
+  );
+}
+$('profilesav').onclick = () => {
+  const name = $('profilename').value.trim();
+  if (!name || !snapshot.length) {
+    log('Carregue a lista antes de salvar um perfil.');
+    return;
+  }
+  suite.profiles = suite.profiles.filter(p => norm(p.name) !== norm(name));
+  suite.profiles.push({
+    name,
+    filters: filters.map((f, i) => (f.size === filterValues(i).size ? null : [...f])),
+    search: $('search').value,
+  });
+  saveSuite();
+  paintProfiles();
+  $('profilename').value = '';
+};
+function paintRules() {
+  editableList(
+    $('ruleitems'),
+    suite.rules,
+    r => (labels[r.field] || 'Motivo') + ' contém ' + r.value + ' → +' + r.days + ' dias',
+    i => {
+      suite.rules.splice(i, 1);
+      saveSuite();
+      paintRules();
+    },
+  );
+}
+$('rulesav').onclick = () => {
+  const value = $('rulevalue').value.trim(),
+    days = Number($('ruledays').value),
+    field = Number($('rulefield').value);
+  if (!value || !Number.isInteger(days) || days < 0 || days > 30) return;
+  suite.rules.push({ field, value, days });
+  saveSuite();
+  paintRules();
+  $('rulevalue').value = '';
+};
+$('rulesuggest').onclick = () => {
+  const matches = queue().flatMap(r =>
+    suite.rules
+      .filter(rule => norm(rule.field === 5 ? r.reason : r.cells[rule.field]).includes(norm(rule.value)))
+      .map(rule => r.cells[0] + ' · ' + r.cells[3] + ' → ' + brDate(localDate(rule.days))),
+  );
+  $('ruleoutput').textContent = matches.length
+    ? matches.slice(0, 30).join('\n') + (matches.length > 30 ? '\n… +' + (matches.length - 30) : '')
+    : 'Nenhuma regra corresponde à seleção atual.';
+};
+function paintExtras() {
+  $('extraformats').replaceChildren();
+  for (const [k, label] of Object.entries(backupFormats)) {
+    const row = make('label', undefined, 'choice'),
+      c = make('input');
+    c.type = 'checkbox';
+    c.checked = suite.extraformats.includes(k);
+    c.disabled = running;
+    c.onchange = () => {
+      if (running) return;
+      suite.extraformats = c.checked
+        ? [...new Set([...suite.extraformats, k])]
+        : suite.extraformats.filter(x => x !== k);
+      saveSuite();
+    };
+    row.append(c, make('span', label));
+    $('extraformats').append(row);
+  }
+}
+$('configexport').onclick = () => {
+  const a = make('a'),
+    url = URL.createObjectURL(
+      new Blob([JSON.stringify({ suite, response: $('response').value }, null, 2)], {
+        type: 'application/json',
+      }),
+    );
+  a.href = url;
+  a.download = 'BobbyEduc-config.json';
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+};
+$('configimport').onclick = () => {
+  if (!running) $('configfile').click();
+};
+$('configfile').onchange = async () => {
+  const file = $('configfile').files[0];
+  $('configfile').value = '';
+  if (!file || running) return;
+  try {
+    if (file.size > 1024 * 1024) throw Error('Arquivo grande demais.');
+    const data = JSON.parse(await file.text());
+    if (!data.suite || typeof data.suite !== 'object') throw Error('Arquivo inválido.');
+    if (!confirm('Substituir ajustes locais? O histórico não será alterado.')) return;
+    if (running) return;
+    suite = validSettings({ ...data.suite, skipconfirmation: false });
+    if (typeof data.response === 'string') $('response').value = data.response.slice(0, 4000);
+    saveSuite();
+    savePrefs();
+    fillSettings();
+    if (autoDate) $('date').value = defaultDate();
+    render();
+  } catch (e) {
+    log('Importação: ' + e.message);
+  }
+};
+// Anonymized structure of the host page, to build test fixtures identical to the real system.
+// Keeps tags, ids, classes, types, roles, ARIA, inline handlers and short interface labels (buttons, headers,
+// options); replaces every other text and typed value with generic characters. Live visibility is recorded
+// in data-be-hidden, since the system's stylesheets are not included.
+const captureKeepText = new Set(['BUTTON', 'TH', 'LABEL', 'OPTION', 'LEGEND', 'SUMMARY', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6']);
+const captureKeepAttr = /^(id|class|type|name|role|for|disabled|readonly|checked|selected|multiple|hidden|style|tabindex|colspan|rowspan|placeholder|min|max|step|maxlength|title|aria-[\w-]+|on[a-z]+|data-toggle|data-target|data-dismiss|data-bs-[\w-]+)$/;
+function captureStructure() {
+  const clone = document.documentElement.cloneNode(true);
+  const src = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT),
+    dst = document.createTreeWalker(clone, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  const drop = [];
+  for (let a = src.currentNode, b = dst.currentNode; a && b; a = src.nextNode(), b = dst.nextNode()) {
+    if (a.nodeType === Node.TEXT_NODE) {
+      const owner = a.parentElement,
+        label = owner?.closest('button, th, label, option, legend, summary, h1, h2, h3, h4, h5, h6, a');
+      // Interface labels are kept; links only outside table cells (cells may hold names).
+      const keep =
+        label &&
+        (captureKeepText.has(label.tagName) ||
+          (label.tagName === 'A' && !owner.closest('td') && txt(label).length <= 40));
+      if (!keep && !/^(STYLE|SCRIPT)$/.test(owner?.tagName)) b.nodeValue = anonymizeText(a.nodeValue);
+      continue;
+    }
+    if (a === host || /^(SCRIPT|NOSCRIPT|IFRAME|OBJECT|EMBED|STYLE|LINK|META|IMG|VIDEO|AUDIO|CANVAS)$/.test(a.tagName)) {
+      drop.push(b);
+      continue;
+    }
+    for (const attr of [...b.attributes]) {
+      if (attr.name === 'href') b.setAttribute('href', attr.value.startsWith('#') ? attr.value : '#');
+      else if (attr.name === 'value') b.setAttribute('value', a.type === 'date' || a.type === 'number' || a.tagName === 'OPTION' ? attr.value : anonymizeText(attr.value));
+      else if (!captureKeepAttr.test(attr.name)) b.removeAttribute(attr.name);
+      // Inside table rows (data), tooltips and quoted strings of inline handlers may carry names.
+      else if (a.closest('td')) {
+        if (/^(title|placeholder|aria-label|aria-description)$/.test(attr.name)) b.setAttribute(attr.name, anonymizeText(attr.value));
+        else if (/^on/.test(attr.name)) b.setAttribute(attr.name, attr.value.replace(/(['"])(.*?)\1/g, (m, q, v) => q + anonymizeText(v) + q));
+      }
+    }
+    if (a.tagName === 'INPUT' && a.type !== 'password' && !['checkbox', 'radio', 'button', 'submit'].includes(a.type))
+      b.setAttribute('value', a.type === 'date' || a.type === 'number' ? a.value : anonymizeText(a.value));
+    if (a.tagName === 'INPUT' && a.type === 'password') b.removeAttribute('value');
+    if (a.tagName === 'TEXTAREA') b.textContent = anonymizeText(a.value);
+    if (a.tagName === 'SELECT') b.setAttribute('data-be-selected', String(a.selectedIndex));
+    if (!/^(HEAD|OPTION|OPTGROUP|BR|WBR)$/.test(a.tagName) && a.parentElement && visible(a.parentElement) && !visible(a))
+      b.setAttribute('data-be-hidden', '1');
+  }
+  for (const n of drop) n.remove();
+  const stamp = new Date().toISOString();
+  return `<!doctype html>\n<!-- BobbyEduc Suite ${VERSION}: estrutura anonimizada capturada em ${stamp} · caminho ${xml(location.pathname)} -->\n${clone.outerHTML}`;
+}
+$('capture').onclick = () => {
+  try {
+    const blob = new Blob([captureStructure()], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob),
+      a = make('a');
+    a.href = url;
+    a.download = `BobbyEduc-estrutura-${localDate()}-${Date.now()}.html`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    log('Estrutura anonimizada baixada. Confira o arquivo antes de enviar. Nenhum diário foi alterado.');
+  } catch (e) {
+    log('Não foi possível capturar a estrutura: ' + e.message);
+  }
+};
+$('diagnose').onclick = () => {
+  try {
+    const table = listTable();
+    $('diagout').textContent = [
+      'Navegador: ' + browserFamily(),
+      'HTTPS: ' + window.isSecureContext,
+      'Tabela visível: ' + !!table,
+      'Linhas identificadas: ' + (table ? scan(table).length : 'abra a lista'),
+      'Trava entre abas: ' + !!navigator.locks?.request,
+      'Seletor de pasta: ' + (typeof window.showDirectoryPicker === 'function'),
+      'Histórico: ' + history.length,
+      'Nenhum diário foi alterado.',
+    ].join('\n');
+  } catch (e) {
+    $('diagout').textContent = 'Estrutura incompatível: ' + e.message;
+  }
+};
+function beep(times = 1) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  try {
+    const ctx = new AC();
+    for (let i = 0; i < times; i++) {
+      const o = ctx.createOscillator(),
+        g = ctx.createGain();
+      o.connect(g);
+      g.connect(ctx.destination);
+      g.gain.value = 0.04;
+      o.start(ctx.currentTime + i * 0.25);
+      o.stop(ctx.currentTime + i * 0.25 + 0.12);
+      if (i === times - 1) o.onended = () => ctx.close();
+    }
+  } catch {}
+}
+// Alerts for unattended runs: browser notification (if allowed), optional sound and a blinking tab title.
+let titleBlink = 0;
+const baseTitle = document.title;
+function stopTitleBlink() {
+  if (!titleBlink) return;
+  clearInterval(titleBlink);
+  titleBlink = 0;
+  document.title = baseTitle;
+}
+function notifyUser(title, body, urgent = false) {
+  if (!suite.notify) return;
+  try {
+    if (window.Notification?.permission === 'granted')
+      new Notification(title, { body, tag: 'bobbyeduc-suite', requireInteraction: urgent });
+  } catch {}
+  if (suite.sound) beep(urgent ? 3 : 1);
+  if (urgent && document.hidden && !titleBlink) {
+    let on = false;
+    titleBlink = setInterval(() => {
+      on = !on;
+      document.title = on ? '(!) BobbyEduc parou' : baseTitle;
+    }, 1000);
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) stopTitleBlink();
+});
+window.addEventListener('focus', stopTitleBlink);
+function monitorVisible() {
+  if (
+    readAuto() ||
+    !suite.monitor ||
+    running ||
+    exclusive ||
+    $('review').open ||
+    Date.now() - lastMonitor < suite.monitorinterval * 60000
+  )
+    return;
+  lastMonitor = Date.now();
+  try {
+    if (formFields() || successAlert()) return;
+    const table = listTable();
+    if (!table || !loadedOnce) return;
+    checkYear(table);
+    const rows = scan(table),
+      old = new Set(snapshot.map(r => r.key));
+    const newRows = rows.filter(r => !old.has(r.key));
+    if (!newRows.length) return;
+    const last = monitorVisible.last || '';
+    const signature = JSON.stringify(newRows.map(r => r.key).sort());
+    if (last === signature) return;
+    monitorVisible.last = signature;
+    $('launchTitle').textContent = 'BobbyEduc · +' + newRows.length + ' novas';
+    log(`${plural(newRows.length, 'nova solicitação', 'novas solicitações')} na tabela aberta. Recarregue para selecionar.`);
+    if (suite.sound) beep();
+  } catch (e) {
+    log('Monitoramento pausado: ' + e.message);
+  }
+}
+setInterval(monitorVisible, 15000);
+// Automação contínua com recarga programada.
+// Continuous automation: explicit authorization in this tab, shared origin ownership,
+// one reload per interval, and a one-time reload ticket consumed under the write lock.
+function autoIntervalUI() {
+  $('autoevery').min = $('autounit').value === 'seconds' ? '60' : '1';
+}
+function readAuto() {
+  if (!autoToken) return null;
+  const a = readStore(autoKey, null);
+  return a &&
+    a.token === autoToken &&
+    ['waiting', 'reload', 'processing'].includes(a.phase) &&
+    Number.isSafeInteger(a.interval) &&
+    a.interval >= 60000 &&
+    Number.isSafeInteger(a.due) &&
+    /^\d{4}$/.test(a.year)
+    ? a
+    : null;
+}
+function putAuto(a) {
+  localStorage.setItem(autoKey, JSON.stringify(a));
+}
+function autoPolicy() {
+  return JSON.stringify([suite.defaultdays, suite.weekend, suite.blankreason, $('response').value]);
+}
+function storedAutoPolicy() {
+  const settings = validSettings(readStore(suiteKey, suite)),
+    p = readStore(prefsKey, {});
+  return JSON.stringify([
+    settings.defaultdays,
+    settings.weekend,
+    settings.blankreason,
+    typeof p?.response === 'string' ? p.response : 'Reaberto até dia {data}.',
+  ]);
+}
+function autoUI() {
+  const a = readAuto();
+  $('autobar').hidden = !a && !autoMessage;
+  $('autostop').hidden = !a;
+  const autoStatus = a
+    ? a.phase === 'waiting'
+      ? 'Ativa · próximo ciclo em ' + durationText(a.due - Date.now()) + ' · ano ' + a.year
+      : a.phase === 'reload'
+        ? 'Ativa · recarregando a página…'
+        : 'Ativa · verificando e processando solicitações…'
+    : autoMessage;
+  if ($('autostatus').textContent !== autoStatus) $('autostatus').textContent = autoStatus;
+  if (a) {
+    if (!running) $('launchTitle').textContent = 'BobbyEduc · Automático';
+    $('actionhint').textContent = 'Automação contínua ativa. Desative para voltar aos controles manuais.';
+    all('button,input,select,textarea', $('work')).forEach(e => (e.disabled = true));
+    all('button,input,select,textarea', $('settings')).forEach(e => (e.disabled = true));
+    $('historyclear').disabled = true;
+  }
+  if (!a) $('autostart').disabled = running || exclusive;
+}
+function stopAuto(message, operatorStop = false) {
+  const a = readAuto();
+  try {
+    if (a) localStorage.removeItem(autoKey);
+    sessionStorage.removeItem(autoSessionKey);
+  } catch (e) {
+    message += ' Não foi possível limpar o armazenamento: ' + e.message;
+  }
+  autoToken = '';
+  reloadBoot = false;
+  reloadIssued = false;
+  autoMessage = message;
+  if (a?.phase === 'processing' && running && operation === 'batch') stopping = true;
+  if (a && !operatorStop) notifyUser('Automação do BobbyEduc parou', message, true);
+  update();
+}
+function rememberAutoInterval() {
+  const value = Number($('autoevery').value),
+    unit = $('autounit').value;
+  autoIntervalUI();
+  if (!validAutoInterval(value, unit)) {
+    $('autoconfighint').textContent = 'Informe um intervalo inteiro equivalente a pelo menos 60 segundos.';
+    return false;
+  }
+  suite.autoevery = value;
+  suite.autounit = unit;
+  saveSuite();
+  $('autoconfighint').textContent =
+    'Intervalo salvo: ' + durationText(value * { seconds: 1000, minutes: 60000, hours: 3600000 }[unit]) + '.';
+  return true;
+}
+$('autoevery').onchange = rememberAutoInterval;
+$('autounit').onchange = rememberAutoInterval;
+$('autostop').onclick = () => stopAuto('Automação desativada pelo operador.', true);
+$('autostart').onclick = async () => {
+  // Ask for notification permission inside the click (user gesture), before the confirmation dialog.
+  if (suite.notify && window.Notification?.permission === 'default') Notification.requestPermission().catch(() => {});
+  if (running || exclusive || readAuto() || !rememberAutoInterval()) return;
+  if (!navigator.locks?.request) {
+    autoMessage =
+      'Automação contínua indisponível: o navegador não oferece uma trava segura entre abas. Use o modo manual.';
+    update();
+    return;
+  }
+  const interval = suite.autoevery * { seconds: 1000, minutes: 60000, hours: 3600000 }[suite.autounit],
+    targetYear = year || String(new Date().getFullYear());
+  if (
+    !confirm(
+      'Ativar automação contínua nesta aba?\nAno: ' +
+        targetYear +
+        '\nIntervalo: ' +
+        durationText(interval) +
+        '\nPrazo: hoje + ' +
+        plural(suite.defaultdays, 'dia', 'dias') +
+        (suite.weekend ? ' (ajuste de fim de semana)' : '') +
+        '\nResposta: ' +
+        $('response').value +
+        '\n\nTODAS as solicitações identificadas neste ano serão reabertas sem popup. Os filtros manuais não se aplicam. Uma automação anterior deste município será substituída. Confirme somente se autorizado.',
+    )
+  )
+    return;
+  exclusive = true;
+  try {
+    await navigator.locks.request('bobbyeduc-reabertura-write', { ifAvailable: true }, async lock => {
+      if (!lock) throw Error('Outra aba está processando.');
+      if (readStore(jobKey, null)?.remaining?.length)
+        throw Error('Existe uma fila anterior. Revise antes de ativar.');
+      if (formFields() || successAlert()) throw Error('Feche o formulário ou aviso do sistema.');
+      savePrefs();
+      saveSuite();
+      const policy = autoPolicy();
+      if (storedAutoPolicy() !== policy) throw Error('Não foi possível confirmar os ajustes salvos.');
+      const token = crypto.randomUUID(),
+        due = Date.now() + interval;
+      sessionStorage.setItem(autoSessionKey, token);
+      autoToken = token;
+      try {
+        putAuto({ token, interval, due, phase: 'waiting', year: targetYear, policy });
+      } catch (e) {
+        autoToken = '';
+        sessionStorage.removeItem(autoSessionKey);
+        throw e;
+      }
+      autoMessage = '';
+      reloadBoot = false;
+      reloadIssued = false;
+    });
+  } catch (e) {
+    autoMessage = 'Não foi possível ativar: ' + e.message;
+  } finally {
+    exclusive = false;
+    update();
+  }
+};
+async function autoTick() {
+  if (!autoToken) return;
+  const a = readAuto();
+  if (!a) {
+    stopAuto('Automação desativada ou transferida para outra aba.');
+    return;
+  }
+  autoUI();
+  if (running || exclusive || backupBusy || backupWriting || $('review').open) return;
+  if (reloadIssued) {
+    if (Date.now() - a.due > 30000) stopAuto('A página não confirmou o recarregamento. Ative novamente.');
+    return;
+  }
+  if (a.phase === 'waiting' && Date.now() < a.due) return;
+  if (a.phase === 'reload' && (!reloadBoot || performance.timeOrigin + 5 < a.due)) {
+    if (Date.now() - a.due > 30000)
+      stopAuto('O recarregamento esperado não foi identificado. Reative manualmente.');
+    return;
+  }
+  if (!navigator.locks?.request) {
+    stopAuto('Trava entre abas indisponível.');
+    return;
+  }
+  exclusive = true;
+  try {
+    await navigator.locks.request('bobbyeduc-reabertura-write', { ifAvailable: true }, async lock => {
+      if (!lock) return;
+      const state = readAuto();
+      if (!state) return;
+      if (state.policy !== autoPolicy() || state.policy !== storedAutoPolicy())
+        throw Error('Os ajustes de prazo, motivo ou resposta mudaram. Reative para autorizar.');
+      if (readStore(jobKey, null)?.remaining?.length)
+        throw Error('Existe uma fila anterior que precisa de revisão.');
+      if (formFields() || successAlert()) throw Error('Há um formulário ou aviso aberto. Revise o sistema.');
+      if (state.phase === 'processing')
+        throw Error('Ciclo anterior interrompido. Confira o histórico antes de reativar.');
+      if (state.phase === 'waiting') {
+        if (Date.now() < state.due) return;
+        // Require a recognizable authenticated page before reloading, not a login/error page.
+        const link = unique(
+          all('a').filter(e => usable(e) && /^ver solicitacoes(?:\s*\d+)?$/.test(norm(txt(e)))),
+          'Ver solicitações',
+        );
+        if (!link && !listTable()) throw Error('Página de solicitações não identificada.');
+        putAuto({ ...state, phase: 'reload', due: Date.now() });
+        reloadIssued = true;
+        location.reload();
+        return;
+      }
+      if (state.phase !== 'reload' || !reloadBoot || performance.timeOrigin + 5 < state.due) return;
+      reloadBoot = false;
+      putAuto({ ...state, phase: 'processing' });
+      await reloadHistory();
+      let processed = 0;
+      const link = unique(
+        all('a').filter(e => usable(e) && /^ver solicitacoes(?:\s*\d+)?$/.test(norm(txt(e)))),
+        'Ver solicitações',
+      );
+      const zero = link && /^ver solicitacoes\s*0$/.test(norm(txt(link))) && !listTable();
+      if (!zero) {
+        await $('scan').onclick();
+        if (!readAuto()) return;
+        if (locked || !loadedOnce) throw Error('Não foi possível carregar a lista com segurança.');
+        if (year !== state.year) throw Error('Ano letivo diferente ou não identificado.');
+        if (snapshot.length) {
+          processed = snapshot.length;
+          autoDate = true;
+          $('date').min = localDate();
+          $('date').value = defaultDate();
+          update();
+          await runCore(false, true);
+          if (!readAuto()) return;
+          if (locked || snapshot.length || readStore(jobKey, null)?.remaining?.length)
+            throw Error('Lote não concluído. Confira os resultados antes de reativar.');
+        }
+      }
+      if (!readAuto()) return;
+      const due = Date.now() + state.interval;
+      if (!Number.isSafeInteger(due)) throw Error('Intervalo fora da capacidade numérica do navegador.');
+      putAuto({ ...state, phase: 'waiting', due });
+      log(
+        'Ciclo automático concluído' +
+          (processed ? ': ' + plural(processed, 'diário reaberto', 'diários reabertos') : '') +
+          '. Próxima verificação em ' +
+          durationText(state.interval) +
+          '.',
+        true,
+      );
+      if (processed)
+        notifyUser('BobbyEduc: ' + plural(processed, 'diário reaberto', 'diários reabertos'), 'Ciclo automático concluído.');
+    });
+  } catch (e) {
+    stopAuto('Automação interrompida: ' + e.message);
+  } finally {
+    exclusive = false;
+    update();
+  }
+}
+window.addEventListener('storage', e => {
+  if (e.key === autoKey && autoToken && !readAuto())
+    stopAuto('Automação desativada ou transferida para outra aba.');
+});
+setInterval(autoTick, 1000);
 
-  document.addEventListener('keydown',e=>{if(e.altKey&&e.shiftKey&&e.code==='KeyB'&&!e.repeat&&!$('review').open){e.preventDefault();if($('panel').hidden)$('launcher').click();else setExpanded(false);}});
-  fillSettings();fitViewport();
+document.addEventListener('keydown', e => {
+  if (e.altKey && e.shiftKey && e.code === 'KeyB' && !e.repeat && !$('review').open) {
+    e.preventDefault();
+    if ($('panel').hidden) $('launcher').click();
+    else setExpanded(false);
+  }
+});
+fillSettings();
+fitViewport();
+// "What's new" after an update (not on a fresh install). Notes come from CHANGELOG.md at build time.
+if (!readStore(suiteKey, null) && !readStore(prefsKey, null)) {
+  suite.seenversion = VERSION;
+  saveSuite();
+} else if (suite.seenversion !== VERSION && RELEASE_NOTES.length) {
+  $('whatsnewtitle').textContent = 'Novidades da versão ' + VERSION;
+  $('whatsnewlist').replaceChildren(...RELEASE_NOTES.map(n => make('li', n)));
+  $('whatsnew').hidden = false;
+  iconLabel($('whatsnewtitle'), 'sparkle');
+}
+$('whatsnewok').onclick = () => {
+  suite.seenversion = VERSION;
+  saveSuite();
+  $('whatsnew').hidden = true;
+};
+log('Pronto. Carregue as solicitações.', true);
+$('copylog').onclick = async () => {
+  const text = logLines.join('\n');
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // Clipboard API blocked (permissions or non-secure context): select the text for Ctrl+C.
+    const range = document.createRange();
+    range.selectNodeContents($('log'));
+    const sel = shadow.getSelection?.() || getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+  iconLabel($('copylog'), 'check', 'Copiado');
+  setTimeout(() => iconLabel($('copylog'), 'copy', 'Copiar'), 1500);
+};
 
-  renderFilters();render();renderHistory();initBackup();renderResume();
-  if(autoToken&&!readAuto())stopAuto('Automação anterior não está mais ativa.');
+renderFilters();
+render();
+renderResume();
+// Histórico assíncrono: o backup só inicia depois dele (backupBusy bloqueia lotes até lá).
+historyStore
+  .init()
+  .then(list => {
+    history = list;
+    historyVersion++;
+  })
+  .catch(e => log('Não foi possível ler o histórico local: ' + e.message))
+  .finally(() => {
+    renderHistory();
+    render();
+    renderStorageInfo();
+    initBackup();
+  });
+if (autoToken && !readAuto()) stopAuto('Automação anterior não está mais ativa.');
 })();

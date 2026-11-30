@@ -30,7 +30,7 @@ with sync_playwright() as pw:
         assert l('#search').get_attribute('aria-label') and l('#progressbar').get_attribute('role')=='progressbar'
         if touch: assert l('#start').bounding_box()['height']>=44 and l('#search').evaluate('(e)=>parseFloat(getComputedStyle(e).fontSize)')>=16
         for tab in ('tabhistory','tabdashboard','tabsettings','tabwork'):
-            l('#'+tab).click();bounded(p,'main');assert l('#'+tab).get_attribute('aria-pressed')=='true'
+            l('#'+tab).click();bounded(p,'main');assert l('#'+tab).get_attribute('aria-selected')=='true'
         if h>=240:
             l('#tabhistory').click();l('#backupsection > summary').click();bounded(p,'main');assert l('#backupsync svg.be-icon').count()==1
             l('#tabsettings').click();l('#autoconfig > summary').click();bounded(p,'main');assert l('#autoevery').is_visible()
