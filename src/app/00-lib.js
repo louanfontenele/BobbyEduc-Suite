@@ -216,6 +216,7 @@ const defaults = {
   compact: false,
   panelwidth: 570,
   notify: true,
+  autoinclude: true,
   dock: 'tr',
   drag: null,
   seenversion: '',
@@ -241,6 +242,7 @@ function validSettings(v) {
     'recurrence',
     'compact',
     'notify',
+    'autoinclude',
   ])
     if (typeof v[k] === 'boolean') o[k] = v[k];
   for (const [k, min, max] of [

@@ -284,6 +284,7 @@ const boolSettings = [
     'recurrence',
     'compact',
     'notify',
+    'autoinclude',
   ],
   numericSettings = ['monitorinterval', 'defaultdays', 'seconds', 'panelwidth'];
 function fillSettings() {

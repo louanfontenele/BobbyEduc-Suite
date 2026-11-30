@@ -253,3 +253,4 @@
   @media not (any-pointer:coarse){.whatsnew-head button{min-height:28px;padding:3px 10px;font-size:12px}}
   .whatsnew ul{margin:8px 0 0;padding-left:18px;max-height:180px;overflow:auto;font-size:12px;line-height:1.5}
   .whatsnew li{margin:3px 0}
+  #reviewinclude{background:var(--accent-soft);color:var(--ink)}

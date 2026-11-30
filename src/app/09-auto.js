@@ -213,12 +213,11 @@ async function autoTick() {
         if (locked || !loadedOnce) throw Error('Não foi possível carregar a lista com segurança.');
         if (year !== state.year) throw Error('Ano letivo diferente ou não identificado.');
         if (snapshot.length) {
-          processed = snapshot.length;
           autoDate = true;
           $('date').min = localDate();
           $('date').value = defaultDate();
           update();
-          await runCore(false, true);
+          processed = (await runCore(false, true)) || 0;
           if (!readAuto()) return;
           if (locked || snapshot.length || readStore(jobKey, null)?.remaining?.length)
             throw Error('Lote não concluído. Confira os resultados antes de reativar.');

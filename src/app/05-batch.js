@@ -20,6 +20,9 @@ function review(rows, date, template, test) {
     `${plural(schools.size, 'escola', 'escolas')} · ${plural(teachers.size, 'professor', 'professores')} · ${plural(rows.filter(r => r.reason !== undefined).length, 'motivo já lido', 'motivos já lidos')}`;
   iconLabel($('reviewdetailtitle'), 'list', 'Conferir ' + plural(rows.length, 'solicitação', 'solicitações'));
   $('reviewdetails').open = false;
+  $('reviewinclude').hidden = test || !suite.autoinclude;
+  $('reviewinclude').textContent =
+    'Novas solicitações que aparecerem durante o lote e passarem pelos filtros também serão reabertas (desligue em Ajustes, Uso diário).';
   $('reviewsearch').value = '';
   const holder = $('reviewitems');
   const sorted = rows
@@ -180,16 +183,35 @@ async function processOne(r, date, template, automatic = false) {
     const success = await waitFor(successAlert, 'mensagem Solicitação atendida com sucesso', 25000);
     success.ok.click();
     await waitFor(() => !visible(success.root) && !formFields(), 'fechamento da confirmação');
-    await waitFor(
-      () => {
-        const t = listTable();
-        if (!t) return false;
-        checkYear(t);
-        return !scan(t).some(x => x.key === r.key);
-      },
-      'remoção da solicitação da lista',
-      20000,
-    );
+    // Confirmation: the request leaves the list. If the same diary is listed again (a new request arrived
+    // meanwhile), the system's success message is the confirmation and the new request stays for later.
+    let listSeen = false,
+      stillListed = false;
+    try {
+      await waitFor(
+        () => {
+          const t = listTable();
+          if (!t) return false;
+          checkYear(t);
+          listSeen = true;
+          let now;
+          try {
+            now = scan(t);
+          } catch {
+            return false;
+          }
+          stillListed = now.some(x => x.key === r.key);
+          return !stillListed;
+        },
+        'remoção da solicitação da lista',
+        20000,
+      );
+    } catch (e) {
+      if (!/^Tempo esgotado/.test(e.message) || !listSeen || !stillListed) throw e;
+      entry.verificacao =
+        'O sistema exibiu "Solicitação atendida com sucesso", mas o mesmo diário continuou na lista: provável novo pedido, que fica para o próximo lote.';
+      log('Atenção: ' + r.cells[0] + ' | ' + r.cells[3] + ' tem um novo pedido na lista; ele fica para o próximo lote.');
+    }
     entry.status = STATUS.confirmed;
     entry.confirmadoEm = new Date().toISOString();
     await storeHistory();
@@ -212,6 +234,41 @@ async function waitOnline(maxMs = 10 * 60000) {
     log('Conexão restabelecida. Continuando.');
     await sleep(1500);
   }
+}
+// New requests that appear while a batch runs (other teachers asking) join the end of the queue if they pass
+// the batch filters. A filter left on "all" also accepts values that did not exist when the batch started.
+// Rows known at the start (including unselected ones and the ones already reopened) are never added.
+const autoIncludeLimit = 200;
+function batchIncluder(test) {
+  if (test || !suite.autoinclude) return null;
+  const openDims = filters.map((s, i) => [...filterValues(i).keys()].every(k => s.has(k)));
+  const terms = norm($('search').value).split(' ').filter(Boolean);
+  const seen = new Set(snapshot.map(r => r.key));
+  let added = 0;
+  return () => {
+    let fresh;
+    try {
+      const t = listTable();
+      if (!t || formFields() || successAlert()) return [];
+      checkYear(t);
+      fresh = scan(t);
+    } catch {
+      return [];
+    }
+    const out = [];
+    for (const r of fresh) {
+      if (seen.has(r.key)) continue;
+      seen.add(r.key);
+      const passes =
+        filters.every((s, i) => openDims[i] || s.has(norm(r.cells[i]))) &&
+        terms.every(q => norm(r.cells.join(' ')).includes(q));
+      if (!passes || added >= autoIncludeLimit) continue;
+      added++;
+      filters.forEach((s, i) => openDims[i] && s.add(norm(r.cells[i])));
+      out.push(r);
+    }
+    return out;
+  };
 }
 async function runCore(test, automatic = false) {
   if (running || locked || $('review').open) return;
@@ -279,25 +336,62 @@ async function runCore(test, automatic = false) {
         : 'Iniciando reabertura em modo direto…',
     true,
   );
-  try {
-    for (const r of rows) {
-      while (paused && !stopping) await sleep(200);
-      if (stopping) break;
-      await waitOnline();
-      if (stopping) break;
-      log('Abrindo: ' + r.cells[0] + ' | ' + r.cells[3]);
-      if (!(await processOne(r, date, template, automatic))) break;
-      n++;
-      job.remaining = job.remaining.filter(k => k !== r.key);
+  const include = batchIncluder(test);
+  let included = 0;
+  const addNew = () => {
+    if (!include || stopping) return 0;
+    const extra = include();
+    for (const x of extra) {
+      rows.push(x);
+      snapshot.push(x);
+      selected.add(x.key);
+      job.rows.push({ key: x.key, cells: x.cells });
+      job.remaining.push(x.key);
+      log('Nova solicitação incluída no lote: ' + x.cells[0] + ' | ' + x.cells[3]);
+    }
+    if (extra.length) {
+      included += extra.length;
       saveJob();
-      selected.delete(r.key);
-      snapshot = snapshot.filter(x => x.key !== r.key);
       progress(n, rows.length);
       render();
-      log(`${n} de ${rows.length} confirmados.`);
-      await sleep(650);
     }
-    log(`${n} de ${rows.length} confirmados. ${stopping ? 'Interrompido.' : 'Concluído.'}`);
+    return extra.length;
+  };
+  let stoppedEarly = false;
+  try {
+    for (let i = 0; ; ) {
+      for (; i < rows.length; i++) {
+        const r = rows[i];
+        while (paused && !stopping) await sleep(200);
+        if (stopping) break;
+        await waitOnline();
+        if (stopping) break;
+        log('Abrindo: ' + r.cells[0] + ' | ' + r.cells[3]);
+        if (!(await processOne(r, date, template, automatic))) {
+          stoppedEarly = true;
+          break;
+        }
+        n++;
+        job.remaining = job.remaining.filter(k => k !== r.key);
+        saveJob();
+        selected.delete(r.key);
+        snapshot = snapshot.filter(x => x.key !== r.key);
+        progress(n, rows.length);
+        render();
+        log(`${n} de ${rows.length} confirmados.`);
+        addNew();
+        await sleep(650);
+      }
+      if (stopping || stoppedEarly || !include) break;
+      // Last look before finishing: requests that arrived while the final diary was being saved.
+      await sleep(1500);
+      if (!addNew()) break;
+    }
+    log(
+      `${n} de ${rows.length} confirmados` +
+        (included ? ` (${plural(included, 'nova incluída', 'novas incluídas')} durante o lote)` : '') +
+        `. ${stopping ? 'Interrompido.' : 'Concluído.'}`,
+    );
   } catch (e) {
     locked = true;
     const netHint =
@@ -334,6 +428,7 @@ async function runCore(test, automatic = false) {
           download(history, f, 'backup-completo');
     }
   }
+  return n;
 }
 $('test').onclick = () => run(true);
 $('start').onclick = () => run(false);

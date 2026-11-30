@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BobbyEduc - Reabertura de diarios em lote
 // @namespace    local.bobbyeduc.chapadinha
-// @version      3.6.3
+// @version      3.7.0
 // @author       Louan Fontenele
 // @copyright    Louan Fontenele
 // @license      BobbyEduc Suite License 1.0; https://github.com/louanfontenele/BobbyEduc-Suite/blob/main/LICENSE
@@ -299,6 +299,7 @@ const defaults = {
   compact: false,
   panelwidth: 570,
   notify: true,
+  autoinclude: true,
   dock: 'tr',
   drag: null,
   seenversion: '',
@@ -324,6 +325,7 @@ function validSettings(v) {
     'recurrence',
     'compact',
     'notify',
+    'autoinclude',
   ])
     if (typeof v[k] === 'boolean') o[k] = v[k];
   for (const [k, min, max] of [
@@ -886,10 +888,11 @@ shadow.innerHTML = `<style>
   @media not (any-pointer:coarse){.whatsnew-head button{min-height:28px;padding:3px 10px;font-size:12px}}
   .whatsnew ul{margin:8px 0 0;padding-left:18px;max-height:180px;overflow:auto;font-size:12px;line-height:1.5}
   .whatsnew li{margin:3px 0}
+  #reviewinclude{background:var(--accent-soft);color:var(--ink)}
 </style>
 <button class="launcher" id="launcher" type="button" aria-label="Abrir automação BobbyEduc" aria-controls="panel" aria-expanded="false"><span class="launch-icon"></span><span class="launch-title" id="launchTitle">BobbyEduc · Automação</span><span class="launch-plus" aria-hidden="true">+</span></button>
 <div class="panel" id="panel" hidden>
-<header><div><strong>BobbyEduc Suite</strong><small>Gestão de reaberturas · v3.6.3</small></div><button id="theme" aria-label="Alternar tema" title="Alternar tema">◐</button><button id="toggle" type="button" aria-label="Minimizar automação" title="Minimizar painel (Alt+Shift+B)" aria-keyshortcuts="Alt+Shift+B">−</button></header>
+<header><div><strong>BobbyEduc Suite</strong><small>Gestão de reaberturas · v3.7.0</small></div><button id="theme" aria-label="Alternar tema" title="Alternar tema">◐</button><button id="toggle" type="button" aria-label="Minimizar automação" title="Minimizar painel (Alt+Shift+B)" aria-keyshortcuts="Alt+Shift+B">−</button></header>
 <main id="main">
   
 <div id="whatsnew" class="whatsnew" role="region" aria-labelledby="whatsnewtitle" hidden><div class="whatsnew-head"><strong id="whatsnewtitle"></strong><button id="whatsnewok" type="button">Entendi</button></div><ul id="whatsnewlist"></ul></div>
@@ -933,7 +936,7 @@ shadow.innerHTML = `<style>
 <div id="dashreasons"></div><div class="hint">Indicadores baseados apenas nas operações locais confirmadas.</div></div></div>
   
 <div id="settings" role="tabpanel" aria-labelledby="tabsettings" hidden>
-<details class="section" id="setdaily" open><summary>Uso diário</summary><label class="choice"><input type="checkbox" id="autoload"> Carregar ao abrir o painel</label><label class="choice"><input type="checkbox" id="skipconfirmation"> Ignorar confirmação de reabertura (modo direto)</label><div class="hint">Ao ativar, clicar em Reabrir ou Testar 1 inicia uma operação real sem o popup do lote. Desativado por padrão. A revisão de uma fila anterior continua obrigatória.</div><label class="choice"><input type="checkbox" id="blankreason"> Interromper antes de salvar se o motivo estiver vazio</label><label class="choice"><input type="checkbox" id="recurrence"> Avisar sobre reaberturas anteriores</label><label>Tempo manual estimado por diário (segundos)<input id="seconds" type="number" min="1" max="600"></label></details>
+<details class="section" id="setdaily" open><summary>Uso diário</summary><label class="choice"><input type="checkbox" id="autoload"> Carregar ao abrir o painel</label><label class="choice"><input type="checkbox" id="skipconfirmation"> Ignorar confirmação de reabertura (modo direto)</label><div class="hint">Ao ativar, clicar em Reabrir ou Testar 1 inicia uma operação real sem o popup do lote. Desativado por padrão. A revisão de uma fila anterior continua obrigatória.</div><label class="choice"><input type="checkbox" id="autoinclude"> Incluir no lote as novas solicitações que aparecerem durante a reabertura</label><div class="hint">Elas entram no fim da fila se passarem pelos filtros do lote. Não vale para Testar 1. Um diário já reaberto no mesmo lote não entra de novo.</div><label class="choice"><input type="checkbox" id="blankreason"> Interromper antes de salvar se o motivo estiver vazio</label><label class="choice"><input type="checkbox" id="recurrence"> Avisar sobre reaberturas anteriores</label><label>Tempo manual estimado por diário (segundos)<input id="seconds" type="number" min="1" max="600"></label></details>
 <details class="section" id="setdeadline" open><summary>Prazo padrão</summary><label>Dias corridos a partir de hoje<input id="defaultdays" type="number" min="0" max="30"></label><label class="choice"><input type="checkbox" id="weekend"> Sugerir próximo dia útil quando o prazo cair no fim de semana</label></details>
 <details class="section" id="setalerts"><summary>Monitoramento e avisos</summary><label class="choice"><input type="checkbox" id="monitor"> Monitorar lista já aberta (sem abrir formulários)</label><label>Intervalo do monitoramento (minutos)<input id="monitorinterval" type="number" min="1" max="60"></label><label class="choice"><input type="checkbox" id="sound"> Aviso sonoro (quando permitido)</label><label class="choice"><input type="checkbox" id="notify"> Notificar quando a automação contínua parar ou reabrir diários</label><div class="hint" id="notifyhint">Usa as notificações do navegador; a permissão é pedida ao ativar a automação. O título da aba também pisca quando a automação para.</div></details>
 <details class="section" id="setlook"><summary>Aparência e posição</summary><label>Tema<select id="themechoice"><option value="auto">Sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label><label class="choice"><input type="checkbox" id="compact"> Modo compacto</label><label for="panelwidth">Largura do painel <output id="panelwidthvalue" for="panelwidth"></output></label><input id="panelwidth" type="range" min="400" max="850" step="10"><label>Posição<select id="dock"><option value="tr">Canto superior direito</option><option value="tl">Canto superior esquerdo</option><option value="br">Canto inferior direito</option><option value="bl">Canto inferior esquerdo</option></select></label><div class="hint">Também é possível arrastar o painel pelo cabeçalho. Duplo clique no cabeçalho volta ao canto escolhido.</div><button id="dockreset" type="button" class="full">Voltar ao canto escolhido</button></details>
@@ -949,13 +952,13 @@ shadow.innerHTML = `<style>
 <div id="ruleitems"></div><button id="rulesuggest">Consultar sugestões para seleção</button>
 <div id="ruleoutput" class="hint"></div></details>
   
-<details class="section"><summary>Configurações, diagnóstico e créditos</summary><div class="row"><button id="configexport">Exportar ajustes</button><button id="configimport">Importar ajustes</button></div><input id="configfile" type="file" accept=".json" hidden><div class="row"><button id="diagnose">Verificar página</button><button id="capture">Capturar estrutura (anonimizada)</button></div><div class="hint">A captura baixa um HTML só com a estrutura da página (tags, ids, classes e rótulos de botões). Nomes, turmas, motivos e valores digitados são trocados por caracteres genéricos. Capture com a lista aberta, com um formulário aberto e com o aviso de sucesso. Confira o arquivo antes de enviar.</div><pre id="diagout" class="log"></pre><div class="hint">BobbyEduc Suite 3.6.3 · Autor: Louan Fontenele · Licença de uso própria · Projeto independente.</div></details></div>
+<details class="section"><summary>Configurações, diagnóstico e créditos</summary><div class="row"><button id="configexport">Exportar ajustes</button><button id="configimport">Importar ajustes</button></div><input id="configfile" type="file" accept=".json" hidden><div class="row"><button id="diagnose">Verificar página</button><button id="capture">Capturar estrutura (anonimizada)</button></div><div class="hint">A captura baixa um HTML só com a estrutura da página (tags, ids, classes e rótulos de botões). Nomes, turmas, motivos e valores digitados são trocados por caracteres genéricos. Capture com a lista aberta, com um formulário aberto e com o aviso de sucesso. Confira o arquivo antes de enviar.</div><pre id="diagout" class="log"></pre><div class="hint">BobbyEduc Suite 3.7.0 · Autor: Louan Fontenele · Licença de uso própria · Projeto independente.</div></details></div>
   
 <div id="processcontrols" hidden><div class="bar" id="progressbar" role="progressbar" aria-label="Progresso do lote" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
 <div id="progress"></div></div><div class="row"><button id="pause" hidden disabled>Pausar</button><button id="stop" class="stop" hidden disabled>Parar após a atual</button></div></div>
 <div class="logbar"><small id="loglabel">Registro de atividades</small><button id="copylog" type="button">Copiar</button></div><div id="log" class="log" role="status" aria-live="polite" aria-labelledby="loglabel"></div></main>
 <dialog class="review" id="review" aria-labelledby="reviewtitle" aria-describedby="reviewsubtitle"><div class="review-head"><div class="review-icon" aria-hidden="true">✓</div><div><h2 id="reviewtitle">Confirmar reabertura</h2><p id="reviewsubtitle"></p></div></div><div class="review-body"><div class="review-stats"><div><small>Diários</small><b id="reviewcount"></b></div><div><small>Data limite</small><b id="reviewdate"></b></div><div><small>Ano letivo</small><b id="reviewyear"></b></div></div><p><strong>Resposta automática</strong></p><div class="review-response" id="reviewresponse"></div><div class="review-summary" id="reviewscope"></div>
-<details class="review-details" id="reviewdetails"><summary id="reviewdetailtitle">Conferir solicitações</summary><div class="review-details-content"><input type="search" id="reviewsearch" placeholder="Buscar professor, escola, turma, disciplina…" aria-label="Buscar no lote"><div class="hint" id="reviewmatches"></div><div class="review-list" id="reviewitems"></div></div></details><p class="review-note">Esta ação altera os diários no BobbyEduc. Confira a lista e a data antes de confirmar.</p></div><div class="review-footer"><button id="reviewcancel" type="button" autofocus>Cancelar</button><button id="reviewconfirm" class="primary" type="button">Confirmar reabertura</button></div></dialog></div>`;
+<details class="review-details" id="reviewdetails"><summary id="reviewdetailtitle">Conferir solicitações</summary><div class="review-details-content"><input type="search" id="reviewsearch" placeholder="Buscar professor, escola, turma, disciplina…" aria-label="Buscar no lote"><div class="hint" id="reviewmatches"></div><div class="review-list" id="reviewitems"></div></div></details><p class="review-note" id="reviewinclude" hidden></p><p class="review-note">Esta ação altera os diários no BobbyEduc. Confira a lista e a data antes de confirmar.</p></div><div class="review-footer"><button id="reviewcancel" type="button" autofocus>Cancelar</button><button id="reviewconfirm" class="primary" type="button">Confirmar reabertura</button></div></dialog></div>`;
 const $ = id => shadow.getElementById(id);
 $('braveflag').addEventListener('click', e => e.currentTarget.select());
 
@@ -1085,8 +1088,8 @@ for (const [id, label] of Object.entries({
 // Keep the quick action above optional filters; the deadline is repeated here for review.
 $('work').querySelector('.stats').after($('workactions'));
 // Estado, preferências, ajustes e armazenamento local.
-const VERSION = "3.6.3";
-const RELEASE_NOTES = ["Correção: depois de uma queda de internet durante o Salvar, o diário ficava travado para sempre (\"tentativa anterior sem confirmação\") e bloqueava o lote inteiro, mesmo descartando a fila.", "Ao carregar a lista, tentativas interrompidas são conferidas sozinhas: se a solicitação saiu da lista, fica registrada como salva; se continua na lista, é liberada para reabrir de novo.", "Correção: o formulário do sistema ficava aberto quando o lote parava antes de salvar, e Carregar solicitações mostrava 0. Agora o formulário é fechado sozinho (sem salvar nada); um formulário com dados digitados nunca é fechado.", "Sem internet entre um diário e outro, o lote espera a conexão voltar (até 10 minutos) em vez de falhar.", "Conferir restantes seleciona só o que ainda falta e encerra a fila quando já não sobra nada.", "Mensagens de interrupção explicam o que foi salvo e o que fazer quando a internet cai."];
+const VERSION = "3.7.0";
+const RELEASE_NOTES = ["Novas solicitações que aparecerem durante a reabertura (outros professores pedindo) entram sozinhas no fim do lote, se passarem pelos filtros do lote. Vale também para a automação contínua.", "Opção em Ajustes, Uso diário, para desligar a inclusão automática; o popup de confirmação avisa quando ela está ativa.", "Linhas desmarcadas no início, Testar 1 e um novo pedido de diário já reaberto no mesmo lote nunca entram sozinhos; limite de 200 inclusões por lote.", "Correção: se um novo pedido do mesmo diário aparecia enquanto ele era salvo, o lote parava mesmo com \"Solicitação atendida com sucesso\". Agora a mensagem do sistema confirma e o novo pedido fica para o próximo lote.", "A notificação da automação contínua conta os diários realmente reabertos no ciclo."];
 const storageKey = 'bobbyeduc.reabertura.v2.history',
   prefsKey = 'bobbyeduc.reabertura.v2.prefs';
 function readStore(key, fallback) {
@@ -1916,6 +1919,9 @@ function review(rows, date, template, test) {
     `${plural(schools.size, 'escola', 'escolas')} · ${plural(teachers.size, 'professor', 'professores')} · ${plural(rows.filter(r => r.reason !== undefined).length, 'motivo já lido', 'motivos já lidos')}`;
   iconLabel($('reviewdetailtitle'), 'list', 'Conferir ' + plural(rows.length, 'solicitação', 'solicitações'));
   $('reviewdetails').open = false;
+  $('reviewinclude').hidden = test || !suite.autoinclude;
+  $('reviewinclude').textContent =
+    'Novas solicitações que aparecerem durante o lote e passarem pelos filtros também serão reabertas (desligue em Ajustes, Uso diário).';
   $('reviewsearch').value = '';
   const holder = $('reviewitems');
   const sorted = rows
@@ -2076,16 +2082,35 @@ async function processOne(r, date, template, automatic = false) {
     const success = await waitFor(successAlert, 'mensagem Solicitação atendida com sucesso', 25000);
     success.ok.click();
     await waitFor(() => !visible(success.root) && !formFields(), 'fechamento da confirmação');
-    await waitFor(
-      () => {
-        const t = listTable();
-        if (!t) return false;
-        checkYear(t);
-        return !scan(t).some(x => x.key === r.key);
-      },
-      'remoção da solicitação da lista',
-      20000,
-    );
+    // Confirmation: the request leaves the list. If the same diary is listed again (a new request arrived
+    // meanwhile), the system's success message is the confirmation and the new request stays for later.
+    let listSeen = false,
+      stillListed = false;
+    try {
+      await waitFor(
+        () => {
+          const t = listTable();
+          if (!t) return false;
+          checkYear(t);
+          listSeen = true;
+          let now;
+          try {
+            now = scan(t);
+          } catch {
+            return false;
+          }
+          stillListed = now.some(x => x.key === r.key);
+          return !stillListed;
+        },
+        'remoção da solicitação da lista',
+        20000,
+      );
+    } catch (e) {
+      if (!/^Tempo esgotado/.test(e.message) || !listSeen || !stillListed) throw e;
+      entry.verificacao =
+        'O sistema exibiu "Solicitação atendida com sucesso", mas o mesmo diário continuou na lista: provável novo pedido, que fica para o próximo lote.';
+      log('Atenção: ' + r.cells[0] + ' | ' + r.cells[3] + ' tem um novo pedido na lista; ele fica para o próximo lote.');
+    }
     entry.status = STATUS.confirmed;
     entry.confirmadoEm = new Date().toISOString();
     await storeHistory();
@@ -2108,6 +2133,41 @@ async function waitOnline(maxMs = 10 * 60000) {
     log('Conexão restabelecida. Continuando.');
     await sleep(1500);
   }
+}
+// New requests that appear while a batch runs (other teachers asking) join the end of the queue if they pass
+// the batch filters. A filter left on "all" also accepts values that did not exist when the batch started.
+// Rows known at the start (including unselected ones and the ones already reopened) are never added.
+const autoIncludeLimit = 200;
+function batchIncluder(test) {
+  if (test || !suite.autoinclude) return null;
+  const openDims = filters.map((s, i) => [...filterValues(i).keys()].every(k => s.has(k)));
+  const terms = norm($('search').value).split(' ').filter(Boolean);
+  const seen = new Set(snapshot.map(r => r.key));
+  let added = 0;
+  return () => {
+    let fresh;
+    try {
+      const t = listTable();
+      if (!t || formFields() || successAlert()) return [];
+      checkYear(t);
+      fresh = scan(t);
+    } catch {
+      return [];
+    }
+    const out = [];
+    for (const r of fresh) {
+      if (seen.has(r.key)) continue;
+      seen.add(r.key);
+      const passes =
+        filters.every((s, i) => openDims[i] || s.has(norm(r.cells[i]))) &&
+        terms.every(q => norm(r.cells.join(' ')).includes(q));
+      if (!passes || added >= autoIncludeLimit) continue;
+      added++;
+      filters.forEach((s, i) => openDims[i] && s.add(norm(r.cells[i])));
+      out.push(r);
+    }
+    return out;
+  };
 }
 async function runCore(test, automatic = false) {
   if (running || locked || $('review').open) return;
@@ -2175,25 +2235,62 @@ async function runCore(test, automatic = false) {
         : 'Iniciando reabertura em modo direto…',
     true,
   );
-  try {
-    for (const r of rows) {
-      while (paused && !stopping) await sleep(200);
-      if (stopping) break;
-      await waitOnline();
-      if (stopping) break;
-      log('Abrindo: ' + r.cells[0] + ' | ' + r.cells[3]);
-      if (!(await processOne(r, date, template, automatic))) break;
-      n++;
-      job.remaining = job.remaining.filter(k => k !== r.key);
+  const include = batchIncluder(test);
+  let included = 0;
+  const addNew = () => {
+    if (!include || stopping) return 0;
+    const extra = include();
+    for (const x of extra) {
+      rows.push(x);
+      snapshot.push(x);
+      selected.add(x.key);
+      job.rows.push({ key: x.key, cells: x.cells });
+      job.remaining.push(x.key);
+      log('Nova solicitação incluída no lote: ' + x.cells[0] + ' | ' + x.cells[3]);
+    }
+    if (extra.length) {
+      included += extra.length;
       saveJob();
-      selected.delete(r.key);
-      snapshot = snapshot.filter(x => x.key !== r.key);
       progress(n, rows.length);
       render();
-      log(`${n} de ${rows.length} confirmados.`);
-      await sleep(650);
     }
-    log(`${n} de ${rows.length} confirmados. ${stopping ? 'Interrompido.' : 'Concluído.'}`);
+    return extra.length;
+  };
+  let stoppedEarly = false;
+  try {
+    for (let i = 0; ; ) {
+      for (; i < rows.length; i++) {
+        const r = rows[i];
+        while (paused && !stopping) await sleep(200);
+        if (stopping) break;
+        await waitOnline();
+        if (stopping) break;
+        log('Abrindo: ' + r.cells[0] + ' | ' + r.cells[3]);
+        if (!(await processOne(r, date, template, automatic))) {
+          stoppedEarly = true;
+          break;
+        }
+        n++;
+        job.remaining = job.remaining.filter(k => k !== r.key);
+        saveJob();
+        selected.delete(r.key);
+        snapshot = snapshot.filter(x => x.key !== r.key);
+        progress(n, rows.length);
+        render();
+        log(`${n} de ${rows.length} confirmados.`);
+        addNew();
+        await sleep(650);
+      }
+      if (stopping || stoppedEarly || !include) break;
+      // Last look before finishing: requests that arrived while the final diary was being saved.
+      await sleep(1500);
+      if (!addNew()) break;
+    }
+    log(
+      `${n} de ${rows.length} confirmados` +
+        (included ? ` (${plural(included, 'nova incluída', 'novas incluídas')} durante o lote)` : '') +
+        `. ${stopping ? 'Interrompido.' : 'Concluído.'}`,
+    );
   } catch (e) {
     locked = true;
     const netHint =
@@ -2230,6 +2327,7 @@ async function runCore(test, automatic = false) {
           download(history, f, 'backup-completo');
     }
   }
+  return n;
 }
 $('test').onclick = () => run(true);
 $('start').onclick = () => run(false);
@@ -3106,6 +3204,7 @@ const boolSettings = [
     'recurrence',
     'compact',
     'notify',
+    'autoinclude',
   ],
   numericSettings = ['monitorinterval', 'defaultdays', 'seconds', 'panelwidth'];
 function fillSettings() {
@@ -3720,12 +3819,11 @@ async function autoTick() {
         if (locked || !loadedOnce) throw Error('Não foi possível carregar a lista com segurança.');
         if (year !== state.year) throw Error('Ano letivo diferente ou não identificado.');
         if (snapshot.length) {
-          processed = snapshot.length;
           autoDate = true;
           $('date').min = localDate();
           $('date').value = defaultDate();
           update();
-          await runCore(false, true);
+          processed = (await runCore(false, true)) || 0;
           if (!readAuto()) return;
           if (locked || snapshot.length || readStore(jobKey, null)?.remaining?.length)
             throw Error('Lote não concluído. Confira os resultados antes de reativar.');

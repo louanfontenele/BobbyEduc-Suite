@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.7.0 — 2026-11-30
+
+- Novas solicitações que aparecerem durante a reabertura (outros professores pedindo) entram sozinhas no fim do lote, se passarem pelos filtros do lote. Vale também para a automação contínua.
+- Opção em Ajustes, Uso diário, para desligar a inclusão automática; o popup de confirmação avisa quando ela está ativa.
+- Linhas desmarcadas no início, Testar 1 e um novo pedido de diário já reaberto no mesmo lote nunca entram sozinhos; limite de 200 inclusões por lote.
+- Correção: se um novo pedido do mesmo diário aparecia enquanto ele era salvo, o lote parava mesmo com "Solicitação atendida com sucesso". Agora a mensagem do sistema confirma e o novo pedido fica para o próximo lote.
+- A notificação da automação contínua conta os diários realmente reabertos no ciclo.
+
 ## 3.6.3 — 2026-11-30
 
 - Correção: depois de uma queda de internet durante o Salvar, o diário ficava travado para sempre ("tentativa anterior sem confirmação") e bloqueava o lote inteiro, mesmo descartando a fila.
