@@ -29,6 +29,16 @@ with sync_playwright() as pw:
         assert box['top'] >= box['dtop'] - 1 and box['bottom'] <= box['dbottom'] + 1 and box['bottom'] <= box['vh'] + 1, box
         l('#reviewcancel').click(); assert p.evaluate('saved.length') == 0; p.close()
 
+    # 1b. Launcher hover keeps its solid color, even with aggressive page CSS on generic divs.
+    p = open_page(b, viewport={'width':1280,'height':900})
+    p.add_style_tag(content='div:hover{opacity:.2!important;background:red!important;filter:blur(2px)!important}button:hover{background:transparent!important}')
+    p.add_script_tag(content=script); l = lambda x: p.locator('#be-lote-host').locator(x)
+    l('#launcher').hover(); p.wait_for_timeout(300)
+    assert l('#launcher').evaluate('e=>getComputedStyle(e).backgroundColor') == 'rgb(44, 61, 111)', l('#launcher').evaluate('e=>getComputedStyle(e).backgroundColor')
+    st = p.evaluate("(()=>{const c=getComputedStyle(document.querySelector('#be-lote-host'));return [c.opacity,c.filter,c.backgroundColor]})()")
+    assert st == ['1', 'none', 'rgba(0, 0, 0, 0)'], st
+    p.close()
+
     # 2. Active tab keeps the accent color while hovered; no inline handlers in the markup.
     p = open_page(b, viewport={'width':1280,'height':900})
     p.add_script_tag(content=script); l = lambda x: p.locator('#be-lote-host').locator(x)

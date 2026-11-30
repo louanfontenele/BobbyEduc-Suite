@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.6.2 — 2026-11-30
+
+- Correção: o botão flutuante BobbyEduc Suite ficava transparente ao passar o mouse.
+- O botão e o painel ficam protegidos contra estilos genéricos da página (opacidade, filtros, fundo) aplicados a qualquer div.
+
 ## 3.6.1 — 2026-11-30
 
 - Ícones novos e consistentes (Lucide), embutidos no script, sem downloads: abas, botões, cabeçalho, botão flutuante e confirmação.

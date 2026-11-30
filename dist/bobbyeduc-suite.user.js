@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BobbyEduc - Reabertura de diarios em lote
 // @namespace    local.bobbyeduc.chapadinha
-// @version      3.6.1
+// @version      3.6.2
 // @author       Louan Fontenele
 // @copyright    Louan Fontenele
 // @license      BobbyEduc Suite License 1.0; https://github.com/louanfontenele/BobbyEduc-Suite/blob/main/LICENSE
@@ -614,6 +614,13 @@ const ICONS = {
 const host = document.createElement('div');
 host.id = 'be-lote-host';
 host.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483646;width:215px;max-width:100%;';
+// The host is a <div> in the page: the system's CSS (generic div/hover rules, opacity, filters, transitions)
+// must not reach it. Inline !important wins over the page's rules, including its !important ones.
+for (const [k, v] of Object.entries({
+  position: 'fixed', 'z-index': '2147483646', display: 'block', opacity: '1', visibility: 'visible', filter: 'none', transform: 'none', 'mix-blend-mode': 'normal',
+  margin: '0', padding: '0', border: '0', background: 'transparent', 'box-shadow': 'none', transition: 'none', animation: 'none',
+}))
+  host.style.setProperty(k, v, 'important');
 document.body.append(host);
 const shadow = host.attachShadow({ mode: 'open' });
 shadow.innerHTML = `<style>
@@ -635,7 +642,8 @@ shadow.innerHTML = `<style>
 
   /* Launcher (outside the panel: fixed brand colors work on both themes) */
   .launcher{display:flex;align-items:center;gap:8px;width:100%;min-width:0;min-height:40px;padding:9px 12px;background:#1e2b52;color:#fff;border:1px solid #ffffff38;border-radius:12px;box-shadow:0 6px 18px #0f172a33;text-align:left;cursor:pointer;font:600 13px/1.35 inherit;transition:background .15s ease,transform .15s ease}
-  .launcher:hover{background:#2c3d6f}.launcher:active{transform:translateY(1px)}.launcher:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
+  /* Explicit :not(:disabled) so no generic button rule can win here (the launcher lives outside .panel tokens). */
+  .launcher:hover,.launcher:hover:not(:disabled){background:#2c3d6f;border-color:#ffffff59}.launcher:active{transform:translateY(1px)}.launcher:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
   .launcher .launch-title{flex:1;min-width:0;overflow-wrap:anywhere}.launcher .launch-icon{flex:none;width:18px;height:18px;flex-basis:18px;vertical-align:middle}.launcher .launch-plus{flex:none;display:inline-flex;opacity:.85}.launcher .launch-plus-icon{width:16px;height:16px}
 
   /* Panel shell */
@@ -651,12 +659,13 @@ shadow.innerHTML = `<style>
   button,input,textarea,select{font:inherit;color:inherit}
   button,select,input,textarea,summary{max-width:100%;min-width:0}
   button{min-height:36px;padding:7px 11px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-sm);font-weight:600;line-height:1.35;white-space:normal;overflow-wrap:anywhere;cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease}
-  button:hover:not(:disabled){background:var(--surface-2);border-color:var(--line-strong)}
+  .panel button:hover:not(:disabled){background:var(--surface-2);border-color:var(--line-strong)}
   button:active:not(:disabled){transform:translateY(1px)}
   button:disabled{opacity:.55;cursor:not-allowed}
   .panel button.primary,.panel .tabs .active,.panel .quick button[aria-pressed=true]{background:var(--button-accent);border-color:var(--button-accent);color:#fff}
   .panel button.primary:hover:not(:disabled){background:var(--accent-hover);border-color:var(--accent-hover)}
-  button.stop,button.danger{color:var(--danger)}button.stop:hover:not(:disabled),button.danger:hover:not(:disabled){background:var(--danger-soft);border-color:var(--danger)}
+  button.stop,button.danger{color:var(--danger)}
+  .panel button.stop:hover:not(:disabled),.panel button.danger:hover:not(:disabled){background:var(--danger-soft);border-color:var(--danger)}
   input:not([type=checkbox]):not([type=range]),textarea,select{width:100%;min-width:0;padding:8px 10px;background:var(--bg);border:1px solid var(--line-strong);border-radius:var(--radius-sm);transition:border-color .15s ease,box-shadow .15s ease}
   input:not([type=checkbox]):not([type=range]):hover:not(:disabled),textarea:hover:not(:disabled),select:hover:not(:disabled){border-color:var(--muted)}
   input:not([type=checkbox]):not([type=range]):focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
@@ -701,7 +710,7 @@ shadow.innerHTML = `<style>
   /* Tabs: segmented control */
   .tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-bottom:10px;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
   .tabs button{min-width:0;padding:7px 5px;background:transparent;border-color:transparent;color:var(--muted)}
-  .tabs button:hover:not(:disabled){background:var(--surface-2);border-color:transparent;color:var(--ink)}
+  .panel .tabs button:hover:not(:disabled){background:var(--surface-2);border-color:transparent;color:var(--ink)}
   .panel .tabs button.active,.panel .tabs button.active:hover:not(:disabled){background:var(--button-accent);border-color:var(--button-accent);color:#fff;box-shadow:0 1px 3px #0f172a33}
 
   /* Stats */
@@ -873,7 +882,7 @@ shadow.innerHTML = `<style>
 </style>
 <button class="launcher" id="launcher" type="button" aria-label="Abrir automação BobbyEduc" aria-controls="panel" aria-expanded="false"><span class="launch-icon"></span><span class="launch-title" id="launchTitle">BobbyEduc · Automação</span><span class="launch-plus" aria-hidden="true">+</span></button>
 <div class="panel" id="panel" hidden>
-<header><div><strong>BobbyEduc Suite</strong><small>Gestão de reaberturas · v3.6.1</small></div><button id="theme" aria-label="Alternar tema" title="Alternar tema">◐</button><button id="toggle" type="button" aria-label="Minimizar automação" title="Minimizar painel (Alt+Shift+B)" aria-keyshortcuts="Alt+Shift+B">−</button></header>
+<header><div><strong>BobbyEduc Suite</strong><small>Gestão de reaberturas · v3.6.2</small></div><button id="theme" aria-label="Alternar tema" title="Alternar tema">◐</button><button id="toggle" type="button" aria-label="Minimizar automação" title="Minimizar painel (Alt+Shift+B)" aria-keyshortcuts="Alt+Shift+B">−</button></header>
 <main id="main">
   
 <div id="whatsnew" class="whatsnew" role="region" aria-labelledby="whatsnewtitle" hidden><div class="whatsnew-head"><strong id="whatsnewtitle"></strong><button id="whatsnewok" type="button">Entendi</button></div><ul id="whatsnewlist"></ul></div>
@@ -933,7 +942,7 @@ shadow.innerHTML = `<style>
 <div id="ruleitems"></div><button id="rulesuggest">Consultar sugestões para seleção</button>
 <div id="ruleoutput" class="hint"></div></details>
   
-<details class="section"><summary>Configurações, diagnóstico e créditos</summary><div class="row"><button id="configexport">Exportar ajustes</button><button id="configimport">Importar ajustes</button></div><input id="configfile" type="file" accept=".json" hidden><div class="row"><button id="diagnose">Verificar página</button><button id="capture">Capturar estrutura (anonimizada)</button></div><div class="hint">A captura baixa um HTML só com a estrutura da página (tags, ids, classes e rótulos de botões). Nomes, turmas, motivos e valores digitados são trocados por caracteres genéricos. Capture com a lista aberta, com um formulário aberto e com o aviso de sucesso. Confira o arquivo antes de enviar.</div><pre id="diagout" class="log"></pre><div class="hint">BobbyEduc Suite 3.6.1 · Autor: Louan Fontenele · Licença de uso própria · Projeto independente.</div></details></div>
+<details class="section"><summary>Configurações, diagnóstico e créditos</summary><div class="row"><button id="configexport">Exportar ajustes</button><button id="configimport">Importar ajustes</button></div><input id="configfile" type="file" accept=".json" hidden><div class="row"><button id="diagnose">Verificar página</button><button id="capture">Capturar estrutura (anonimizada)</button></div><div class="hint">A captura baixa um HTML só com a estrutura da página (tags, ids, classes e rótulos de botões). Nomes, turmas, motivos e valores digitados são trocados por caracteres genéricos. Capture com a lista aberta, com um formulário aberto e com o aviso de sucesso. Confira o arquivo antes de enviar.</div><pre id="diagout" class="log"></pre><div class="hint">BobbyEduc Suite 3.6.2 · Autor: Louan Fontenele · Licença de uso própria · Projeto independente.</div></details></div>
   
 <div id="processcontrols" hidden><div class="bar" id="progressbar" role="progressbar" aria-label="Progresso do lote" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
 <div id="progress"></div></div><div class="row"><button id="pause" hidden disabled>Pausar</button><button id="stop" class="stop" hidden disabled>Parar após a atual</button></div></div>
@@ -1069,8 +1078,8 @@ for (const [id, label] of Object.entries({
 // Keep the quick action above optional filters; the deadline is repeated here for review.
 $('work').querySelector('.stats').after($('workactions'));
 // Estado, preferências, ajustes e armazenamento local.
-const VERSION = "3.6.1";
-const RELEASE_NOTES = ["Ícones novos e consistentes (Lucide), embutidos no script, sem downloads: abas, botões, cabeçalho, botão flutuante e confirmação.", "Ícones mais claros para Testar 1 (frasco), Verificar página (lupa), Desvincular, Parar e Automação contínua (cronômetro)."];
+const VERSION = "3.6.2";
+const RELEASE_NOTES = ["Correção: o botão flutuante BobbyEduc Suite ficava transparente ao passar o mouse.", "O botão e o painel ficam protegidos contra estilos genéricos da página (opacidade, filtros, fundo) aplicados a qualquer div."];
 const storageKey = 'bobbyeduc.reabertura.v2.history',
   prefsKey = 'bobbyeduc.reabertura.v2.prefs';
 function readStore(key, fallback) {

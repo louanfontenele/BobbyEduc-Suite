@@ -2,6 +2,13 @@
 const host = document.createElement('div');
 host.id = 'be-lote-host';
 host.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483646;width:215px;max-width:100%;';
+// The host is a <div> in the page: the system's CSS (generic div/hover rules, opacity, filters, transitions)
+// must not reach it. Inline !important wins over the page's rules, including its !important ones.
+for (const [k, v] of Object.entries({
+  position: 'fixed', 'z-index': '2147483646', display: 'block', opacity: '1', visibility: 'visible', filter: 'none', transform: 'none', 'mix-blend-mode': 'normal',
+  margin: '0', padding: '0', border: '0', background: 'transparent', 'box-shadow': 'none', transition: 'none', animation: 'none',
+}))
+  host.style.setProperty(k, v, 'important');
 document.body.append(host);
 const shadow = host.attachShadow({ mode: 'open' });
 shadow.innerHTML = __MARKUP__;

@@ -16,7 +16,8 @@
 
   /* Launcher (outside the panel: fixed brand colors work on both themes) */
   .launcher{display:flex;align-items:center;gap:8px;width:100%;min-width:0;min-height:40px;padding:9px 12px;background:#1e2b52;color:#fff;border:1px solid #ffffff38;border-radius:12px;box-shadow:0 6px 18px #0f172a33;text-align:left;cursor:pointer;font:600 13px/1.35 inherit;transition:background .15s ease,transform .15s ease}
-  .launcher:hover{background:#2c3d6f}.launcher:active{transform:translateY(1px)}.launcher:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
+  /* Explicit :not(:disabled) so no generic button rule can win here (the launcher lives outside .panel tokens). */
+  .launcher:hover,.launcher:hover:not(:disabled){background:#2c3d6f;border-color:#ffffff59}.launcher:active{transform:translateY(1px)}.launcher:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
   .launcher .launch-title{flex:1;min-width:0;overflow-wrap:anywhere}.launcher .launch-icon{flex:none;width:18px;height:18px;flex-basis:18px;vertical-align:middle}.launcher .launch-plus{flex:none;display:inline-flex;opacity:.85}.launcher .launch-plus-icon{width:16px;height:16px}
 
   /* Panel shell */
@@ -32,12 +33,13 @@
   button,input,textarea,select{font:inherit;color:inherit}
   button,select,input,textarea,summary{max-width:100%;min-width:0}
   button{min-height:36px;padding:7px 11px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-sm);font-weight:600;line-height:1.35;white-space:normal;overflow-wrap:anywhere;cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease}
-  button:hover:not(:disabled){background:var(--surface-2);border-color:var(--line-strong)}
+  .panel button:hover:not(:disabled){background:var(--surface-2);border-color:var(--line-strong)}
   button:active:not(:disabled){transform:translateY(1px)}
   button:disabled{opacity:.55;cursor:not-allowed}
   .panel button.primary,.panel .tabs .active,.panel .quick button[aria-pressed=true]{background:var(--button-accent);border-color:var(--button-accent);color:#fff}
   .panel button.primary:hover:not(:disabled){background:var(--accent-hover);border-color:var(--accent-hover)}
-  button.stop,button.danger{color:var(--danger)}button.stop:hover:not(:disabled),button.danger:hover:not(:disabled){background:var(--danger-soft);border-color:var(--danger)}
+  button.stop,button.danger{color:var(--danger)}
+  .panel button.stop:hover:not(:disabled),.panel button.danger:hover:not(:disabled){background:var(--danger-soft);border-color:var(--danger)}
   input:not([type=checkbox]):not([type=range]),textarea,select{width:100%;min-width:0;padding:8px 10px;background:var(--bg);border:1px solid var(--line-strong);border-radius:var(--radius-sm);transition:border-color .15s ease,box-shadow .15s ease}
   input:not([type=checkbox]):not([type=range]):hover:not(:disabled),textarea:hover:not(:disabled),select:hover:not(:disabled){border-color:var(--muted)}
   input:not([type=checkbox]):not([type=range]):focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
@@ -82,7 +84,7 @@
   /* Tabs: segmented control */
   .tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-bottom:10px;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
   .tabs button{min-width:0;padding:7px 5px;background:transparent;border-color:transparent;color:var(--muted)}
-  .tabs button:hover:not(:disabled){background:var(--surface-2);border-color:transparent;color:var(--ink)}
+  .panel .tabs button:hover:not(:disabled){background:var(--surface-2);border-color:transparent;color:var(--ink)}
   .panel .tabs button.active,.panel .tabs button.active:hover:not(:disabled){background:var(--button-accent);border-color:var(--button-accent);color:#fff;box-shadow:0 1px 3px #0f172a33}
 
   /* Stats */
