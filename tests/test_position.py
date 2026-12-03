@@ -30,7 +30,9 @@ with sync_playwright() as pw:
         assert abs(d['x'] - 8) <= 2 and abs(d['b'] - (h - 8)) <= 2, (w, h, d)
         l(p, '#launcher').click(); p.wait_for_timeout(250); e = box(p)
         assert e['x'] >= 6 and e['r'] <= w - 6 and e['b'] <= h - 6 and e['y'] >= 6, (w, h, e)  # panel inside the screen
-        l(p, '#toggle').click(); p.wait_for_timeout(250); assert box(p) == d, (w, h, box(p), d)
+        # Same corner after closing (the label may gain the request count and wrap, so compare the anchored edges).
+        l(p, '#toggle').click(); p.wait_for_timeout(250); c = box(p)
+        assert c['x'] == d['x'] and c['b'] == d['b'], (w, h, c, d)
         p.close()
 
     # 2. Regression: a click with a slight tremor on the header does not move the button down after closing.
