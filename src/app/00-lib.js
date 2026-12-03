@@ -217,7 +217,7 @@ const defaults = {
   panelwidth: 570,
   notify: true,
   autoinclude: true,
-  dock: 'tr',
+  dock: 'auto',
   drag: null,
   seenversion: '',
   models: [],
@@ -253,9 +253,12 @@ function validSettings(v) {
   ])
     if (Number.isInteger(v[k]) && v[k] >= min && v[k] <= max) o[k] = v[k];
   if (['auto', 'light', 'dark'].includes(v.themechoice)) o.themechoice = v.themechoice;
-  if (['tr', 'tl', 'br', 'bl'].includes(v.dock)) o.dock = v.dock;
-  const inUnit = n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
-  if (v.drag && inUnit(v.drag.x) && inUnit(v.drag.y)) o.drag = { x: v.drag.x, y: v.drag.y };
+  if (['auto', 'tr', 'tl', 'br', 'bl'].includes(v.dock)) o.dock = v.dock;
+  // Free position: distance in px from the nearest side and from the top. Older fraction-based positions
+  // ({x, y} between 0 and 1) are dropped: they moved the button when the panel opened or closed.
+  const px = n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 20000;
+  if (v.drag && (v.drag.side === 'l' || v.drag.side === 'r') && px(v.drag.dx) && px(v.drag.dy))
+    o.drag = { side: v.drag.side, dx: v.drag.dx, dy: v.drag.dy };
   if (typeof v.seenversion === 'string' && /^\d+\.\d+\.\d+$/.test(v.seenversion)) o.seenversion = v.seenversion;
   o.models = Array.isArray(v.models)
     ? v.models

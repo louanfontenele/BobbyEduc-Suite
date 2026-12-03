@@ -261,6 +261,20 @@ document.addEventListener('keydown', e => {
 fillSettings();
 fitViewport();
 // "What's new" after an update (not on a fresh install). Notes come from CHANGELOG.md at build time.
+// Up to 3.8 the top-right corner was saved as an explicit choice for everyone; it becomes "Automático"
+// (bottom-left on phones). Any other corner the person picked is kept.
+const olderThan = (v, ref) => {
+  const a = String(v || '0.0.0').split('.').map(Number),
+    b = ref.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((a[i] || 0) !== b[i]) return (a[i] || 0) < b[i];
+  return false;
+};
+if (readStore(suiteKey, null) && olderThan(suite.seenversion, '3.9.0') && suite.dock === 'tr') {
+  suite.dock = 'auto';
+  saveSuite();
+  $('dock').value = 'auto';
+  fitViewport();
+}
 if (!readStore(suiteKey, null) && !readStore(prefsKey, null)) {
   suite.seenversion = VERSION;
   saveSuite();

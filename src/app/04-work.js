@@ -378,8 +378,9 @@ function fitViewport() {
     short = vh <= 480,
     gap = narrow || short ? 8 : 16,
     free = !!(suite.drag && !narrow),
+    dock = effectiveDock(narrow),
     // The 85 px top offset keeps the default top-right dock clear of the BobbyEduc header.
-    topGap = free || suite.dock[0] === 'b' || narrow || short || vh < 650 ? gap : 85,
+    topGap = free || dock[0] === 'b' || narrow || short || vh < 650 ? gap : 85,
     expanded = !$('panel').hidden;
   host.toggleAttribute('data-be-narrow', narrow);
   host.toggleAttribute('data-be-smallpanel', Math.min(narrow ? vw : suite.panelwidth, vw - 2 * gap) < 450);
@@ -407,15 +408,23 @@ function fitViewport() {
   host.style.width = 'var(--be-width)';
   host.style.maxWidth = 'none';
   const g = hostBounds(),
-    d = free ? suite.drag : null;
-  const x = d ? g.minX + d.x * (g.maxX - g.minX) : suite.dock[1] === 'l' ? g.minX : g.maxX;
-  const y = d
-    ? g.minY + d.y * (g.maxY - g.minY)
-    : suite.dock[0] === 'b'
-      ? g.maxY
-      : Math.min(g.minY + topGap - gap, g.maxY);
+    d = free ? suite.drag : null,
+    r = host.getBoundingClientRect(),
+    clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  // A free position keeps its distance to the chosen side and to the top, so opening or closing the panel
+  // (which changes its size) never moves it; it is only pulled back inside the screen when needed.
+  const x = d
+    ? clamp(d.side === 'r' ? left + vw - d.dx - r.width : left + d.dx, g.minX, g.maxX)
+    : dock[1] === 'l'
+      ? g.minX
+      : g.maxX;
+  const y = d ? clamp(top + d.dy, g.minY, g.maxY) : dock[0] === 'b' ? g.maxY : Math.min(g.minY + topGap - gap, g.maxY);
   host.style.left = x + 'px';
   host.style.top = y + 'px';
+}
+// "Automático": bottom-left on phones (clear of the system's menu button), top-right on computers.
+function effectiveDock(narrow) {
+  return suite.dock === 'auto' ? (narrow ? 'bl' : 'tr') : suite.dock;
 }
 // Area where the host fits inside the visual viewport, respecting the gap and the safe areas.
 function safeInsets() {
@@ -450,11 +459,13 @@ let dragging = null;
 panelHeader.addEventListener('pointerdown', e => {
   if (e.button !== 0 || e.target.closest('button') || host.hasAttribute('data-be-narrow')) return;
   const r = host.getBoundingClientRect();
-  dragging = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false };
+  dragging = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top, x0: e.clientX, y0: e.clientY, moved: false };
   panelHeader.setPointerCapture(e.pointerId);
 });
 panelHeader.addEventListener('pointermove', e => {
   if (!dragging || e.pointerId !== dragging.id) return;
+  // A click with a slight hand tremor is not a drag: only a real movement (5 px) moves the panel.
+  if (!dragging.moved && Math.hypot(e.clientX - dragging.x0, e.clientY - dragging.y0) < 5) return;
   const g = hostBounds();
   dragging.moved = true;
   host.style.left = Math.min(g.maxX, Math.max(g.minX, e.clientX - dragging.dx)) + 'px';
@@ -465,10 +476,17 @@ function endDrag(e) {
   const moved = dragging.moved;
   dragging = null;
   if (!moved) return;
-  const g = hostBounds(),
-    r = host.getBoundingClientRect(),
-    frac = (v, a, b) => (b > a ? Math.min(1, Math.max(0, (v - a) / (b - a))) : 0);
-  suite.drag = { x: frac(r.left, g.minX, g.maxX), y: frac(r.top, g.minY, g.maxY) };
+  const vv = window.visualViewport,
+    vw = vv?.width || document.documentElement.clientWidth || innerWidth,
+    left = vv?.offsetLeft || 0,
+    top = vv?.offsetTop || 0,
+    r = host.getBoundingClientRect();
+  const side = r.left + r.width / 2 > left + vw / 2 ? 'r' : 'l';
+  suite.drag = {
+    side,
+    dx: Math.max(0, Math.round(side === 'r' ? left + vw - r.right : r.left - left)),
+    dy: Math.max(0, Math.round(r.top - top)),
+  };
   saveSuite();
 }
 panelHeader.addEventListener('pointerup', endDrag);

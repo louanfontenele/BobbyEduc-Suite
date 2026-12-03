@@ -80,7 +80,7 @@ with sync_playwright() as pw:
     p.mouse.move(hb['x'] + 60, hb['y'] + 20); p.mouse.down(); p.mouse.move(hb['x'] - 400, hb['y'] + 120, steps=6); p.mouse.up()
     moved = box(); assert moved['x'] < d['x'] - 300, (moved, d)
     saved = p.evaluate("JSON.parse(localStorage.getItem('bobbyeduc.reabertura.v3.settings')).drag")
-    assert saved and 0 <= saved['x'] <= 1 and 0 <= saved['y'] <= 1, saved
+    assert saved and saved['side'] in ('l', 'r') and saved['dx'] >= 0 and saved['dy'] >= 0, saved
     p.set_viewport_size({'width': 1280, 'height': 800}); p.wait_for_timeout(200)
     d2 = box(); assert d2['x'] >= 14 and d2['r'] <= 1280 - 14 and d2['b'] <= 800 - 14, d2
     l('header strong').dblclick(); p.wait_for_timeout(150)

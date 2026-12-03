@@ -64,6 +64,7 @@ jobs:
           python tests/test_recovery.py
           python tests/test_autoinclude.py
           python tests/test_review.py
+          python tests/test_position.py
           python tests/test_chaos.py 1 40
       - name: Publicar somente quando solicitado
         if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name == github.event.repository.default_branch

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BobbyEduc - Reabertura de diarios em lote
 // @namespace    local.bobbyeduc.chapadinha
-// @version      3.8.0
+// @version      3.9.0
 // @author       Louan Fontenele
 // @copyright    Louan Fontenele
 // @license      BobbyEduc Suite License 1.0; https://github.com/louanfontenele/BobbyEduc-Suite/blob/main/LICENSE
@@ -300,7 +300,7 @@ const defaults = {
   panelwidth: 570,
   notify: true,
   autoinclude: true,
-  dock: 'tr',
+  dock: 'auto',
   drag: null,
   seenversion: '',
   models: [],
@@ -336,9 +336,12 @@ function validSettings(v) {
   ])
     if (Number.isInteger(v[k]) && v[k] >= min && v[k] <= max) o[k] = v[k];
   if (['auto', 'light', 'dark'].includes(v.themechoice)) o.themechoice = v.themechoice;
-  if (['tr', 'tl', 'br', 'bl'].includes(v.dock)) o.dock = v.dock;
-  const inUnit = n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
-  if (v.drag && inUnit(v.drag.x) && inUnit(v.drag.y)) o.drag = { x: v.drag.x, y: v.drag.y };
+  if (['auto', 'tr', 'tl', 'br', 'bl'].includes(v.dock)) o.dock = v.dock;
+  // Free position: distance in px from the nearest side and from the top. Older fraction-based positions
+  // ({x, y} between 0 and 1) are dropped: they moved the button when the panel opened or closed.
+  const px = n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 20000;
+  if (v.drag && (v.drag.side === 'l' || v.drag.side === 'r') && px(v.drag.dx) && px(v.drag.dy))
+    o.drag = { side: v.drag.side, dx: v.drag.dx, dy: v.drag.dy };
   if (typeof v.seenversion === 'string' && /^\d+\.\d+\.\d+$/.test(v.seenversion)) o.seenversion = v.seenversion;
   o.models = Array.isArray(v.models)
     ? v.models
@@ -921,7 +924,7 @@ shadow.innerHTML = `<style>
 </style>
 <button class="launcher" id="launcher" type="button" aria-label="Abrir automação BobbyEduc" aria-controls="panel" aria-expanded="false"><span class="launch-icon"></span><span class="launch-title" id="launchTitle">BobbyEduc · Automação</span><span class="launch-plus" aria-hidden="true">+</span></button>
 <div class="panel" id="panel" hidden>
-<header><div><strong>BobbyEduc Suite</strong><small>Gestão de reaberturas · v3.8.0</small></div><button id="theme" aria-label="Alternar tema" title="Alternar tema">◐</button><button id="toggle" type="button" aria-label="Minimizar automação" title="Minimizar painel (Alt+Shift+B)" aria-keyshortcuts="Alt+Shift+B">−</button></header>
+<header><div><strong>BobbyEduc Suite</strong><small>Gestão de reaberturas · v3.9.0</small></div><button id="theme" aria-label="Alternar tema" title="Alternar tema">◐</button><button id="toggle" type="button" aria-label="Minimizar automação" title="Minimizar painel (Alt+Shift+B)" aria-keyshortcuts="Alt+Shift+B">−</button></header>
 <main id="main">
   
 <div id="whatsnew" class="whatsnew" role="region" aria-labelledby="whatsnewtitle" hidden><div class="whatsnew-head"><strong id="whatsnewtitle"></strong><button id="whatsnewok" type="button">Entendi</button></div><ul id="whatsnewlist"></ul></div>
@@ -968,7 +971,7 @@ shadow.innerHTML = `<style>
 <details class="section" id="setdaily" open><summary>Uso diário</summary><label class="choice"><input type="checkbox" id="autoload"> Carregar ao abrir o painel</label><label class="choice"><input type="checkbox" id="skipconfirmation"> Ignorar confirmação de reabertura (modo direto)</label><div class="hint">Ao ativar, clicar em Reabrir ou Testar 1 inicia uma operação real sem o popup do lote. Desativado por padrão. A revisão de uma fila anterior continua obrigatória.</div><label class="choice"><input type="checkbox" id="autoinclude"> Incluir no lote as novas solicitações que aparecerem durante a reabertura</label><div class="hint">Elas entram no fim da fila se passarem pelos filtros do lote. Não vale para Testar 1. Um diário já reaberto no mesmo lote não entra de novo.</div><label class="choice"><input type="checkbox" id="blankreason"> Interromper antes de salvar se o motivo estiver vazio</label><label class="choice"><input type="checkbox" id="recurrence"> Avisar sobre reaberturas anteriores</label><label>Tempo manual estimado por diário (segundos)<input id="seconds" type="number" min="1" max="600"></label></details>
 <details class="section" id="setdeadline" open><summary>Prazo padrão</summary><label>Dias corridos a partir de hoje<input id="defaultdays" type="number" min="0" max="30"></label><label class="choice"><input type="checkbox" id="weekend"> Sugerir próximo dia útil quando o prazo cair no fim de semana</label></details>
 <details class="section" id="setalerts"><summary>Monitoramento e avisos</summary><label class="choice"><input type="checkbox" id="monitor"> Monitorar lista já aberta (sem abrir formulários)</label><label>Intervalo do monitoramento (minutos)<input id="monitorinterval" type="number" min="1" max="60"></label><label class="choice"><input type="checkbox" id="sound"> Aviso sonoro (quando permitido)</label><label class="choice"><input type="checkbox" id="notify"> Notificar quando a automação contínua parar ou reabrir diários</label><div class="hint" id="notifyhint">Usa as notificações do navegador; a permissão é pedida ao ativar a automação. O título da aba também pisca quando a automação para.</div></details>
-<details class="section" id="setlook"><summary>Aparência e posição</summary><label>Tema<select id="themechoice"><option value="auto">Sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label><label class="choice"><input type="checkbox" id="compact"> Modo compacto</label><label for="panelwidth">Largura do painel <output id="panelwidthvalue" for="panelwidth"></output></label><input id="panelwidth" type="range" min="400" max="850" step="10"><label>Posição<select id="dock"><option value="tr">Canto superior direito</option><option value="tl">Canto superior esquerdo</option><option value="br">Canto inferior direito</option><option value="bl">Canto inferior esquerdo</option></select></label><div class="hint">Também é possível arrastar o painel pelo cabeçalho. Duplo clique no cabeçalho volta ao canto escolhido.</div><button id="dockreset" type="button" class="full">Voltar ao canto escolhido</button></details>
+<details class="section" id="setlook"><summary>Aparência e posição</summary><label>Tema<select id="themechoice"><option value="auto">Sistema</option><option value="light">Claro</option><option value="dark">Escuro</option></select></label><label class="choice"><input type="checkbox" id="compact"> Modo compacto</label><label for="panelwidth">Largura do painel <output id="panelwidthvalue" for="panelwidth"></output></label><input id="panelwidth" type="range" min="400" max="850" step="10"><label>Posição<select id="dock"><option value="auto">Automático (celular: inferior esquerdo; computador: superior direito)</option><option value="tr">Canto superior direito</option><option value="tl">Canto superior esquerdo</option><option value="br">Canto inferior direito</option><option value="bl">Canto inferior esquerdo</option></select></label><div class="hint">Também é possível arrastar o painel pelo cabeçalho. Duplo clique no cabeçalho volta ao canto escolhido.</div><button id="dockreset" type="button" class="full">Voltar ao canto escolhido</button></details>
 <details class="section" id="autoconfig"><summary>Automação contínua (opcional)</summary><div class="hint">Recarrega a página e reabre todas as solicitações identificadas no ano autorizado, sem popup. Use apenas quando autorizado pela organização. Os filtros manuais não limitam este modo.</div><label for="autoevery">Intervalo entre ciclos</label><div class="row"><input id="autoevery" type="number" min="1" step="1" inputmode="numeric" aria-label="Quantidade do intervalo"><select id="autounit" aria-label="Unidade do intervalo"><option value="seconds">Segundos</option><option value="minutes">Minutos</option><option value="hours">Horas</option></select></div>
 <div id="autoconfighint" class="hint">Mínimo de 60 segundos. O prazo e a resposta padrão serão usados. A aba precisa permanecer aberta e autenticada.</div><button id="autostart" type="button" class="primary full">Ativar automação contínua</button></details>
 <details class="section"><summary>Modelos de resposta</summary><input id="modelname" placeholder="Nome"><textarea id="modeltext" placeholder="Resposta"></textarea><div class="hint">Variáveis: {data}, {hoje}, {professor}, {escola}, {turma}, {disciplina}, {periodo}, {motivo}, {id}, {ano}, {dias}.</div><button id="modelsav">Salvar modelo</button>
@@ -981,7 +984,7 @@ shadow.innerHTML = `<style>
 <div id="ruleitems"></div><button id="rulesuggest">Consultar sugestões para seleção</button>
 <div id="ruleoutput" class="hint"></div></details>
   
-<details class="section"><summary>Configurações, diagnóstico e créditos</summary><div class="row"><button id="configexport">Exportar ajustes</button><button id="configimport">Importar ajustes</button></div><input id="configfile" type="file" accept=".json" hidden><div class="row"><button id="diagnose">Verificar página</button><button id="capture">Capturar estrutura (anonimizada)</button></div><div class="hint">A captura baixa um HTML só com a estrutura da página (tags, ids, classes e rótulos de botões). Nomes, turmas, motivos e valores digitados são trocados por caracteres genéricos. Capture com a lista aberta, com um formulário aberto e com o aviso de sucesso. Confira o arquivo antes de enviar.</div><pre id="diagout" class="log"></pre><div class="hint">BobbyEduc Suite 3.8.0 · Autor: Louan Fontenele · Licença de uso própria · Projeto independente.</div></details></div>
+<details class="section"><summary>Configurações, diagnóstico e créditos</summary><div class="row"><button id="configexport">Exportar ajustes</button><button id="configimport">Importar ajustes</button></div><input id="configfile" type="file" accept=".json" hidden><div class="row"><button id="diagnose">Verificar página</button><button id="capture">Capturar estrutura (anonimizada)</button></div><div class="hint">A captura baixa um HTML só com a estrutura da página (tags, ids, classes e rótulos de botões). Nomes, turmas, motivos e valores digitados são trocados por caracteres genéricos. Capture com a lista aberta, com um formulário aberto e com o aviso de sucesso. Confira o arquivo antes de enviar.</div><pre id="diagout" class="log"></pre><div class="hint">BobbyEduc Suite 3.9.0 · Autor: Louan Fontenele · Licença de uso própria · Projeto independente.</div></details></div>
   
 <div id="processcontrols" hidden><div class="bar" id="progressbar" role="progressbar" aria-label="Progresso do lote" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
 <div id="progress"></div></div><div class="row"><button id="pause" hidden disabled>Pausar</button><button id="stop" class="stop" hidden disabled>Parar após a atual</button></div></div>
@@ -1117,8 +1120,8 @@ for (const [id, label] of Object.entries({
 // Keep the quick action above optional filters; the deadline is repeated here for review.
 $('work').querySelector('.stats').after($('workactions'));
 // Estado, preferências, ajustes e armazenamento local.
-const VERSION = "3.8.0";
-const RELEASE_NOTES = ["Correção grave: depois de um Salvar sem resposta, clicar em Carregar sem recarregar a página podia reabrir o mesmo diário duas vezes, porque a tabela na tela ainda era a antiga. Agora a conferência só usa a lista depois de recarregar a página (F5), e só depois de 1 minuto da tentativa.", "Correção: dois pedidos iguais do mesmo diário bloqueavam a lista inteira. Agora só o repetido fica bloqueado (marcado na lista) e o resto é reaberto normalmente; no carregamento seguinte ele é liberado.", "Quando o sistema responde com uma mensagem de erro ao salvar, o script reconhece na hora: mostra a mensagem, fecha o aviso e o formulário, marca como não salva e libera para tentar de novo, sem esperar nem exigir F5.", "Correção: a planilha Excel deixava a coluna Verificação automática fora do filtro.", "Histórico com etiqueta colorida para cada situação; Painel mostra também as não salvas; mensagens de carregamento mostram quantas foram selecionadas.", "Botão flutuante mantém o aviso de novas solicitações do monitoramento."];
+const VERSION = "3.9.0";
+const RELEASE_NOTES = ["Correção: no computador, o botão BobbyEduc Suite às vezes ia parar lá embaixo depois de fechar o painel. Um clique com um leve tremor no cabeçalho era tratado como arrastar e a posição era guardada de um jeito que mudava com o tamanho do painel. Agora só conta como arrastar a partir de 5 px, e a posição livre fica fixa, sem pular ao abrir ou fechar.", "Nova posição Automático (padrão): no celular o botão fica no canto inferior esquerdo, longe do menu do sistema; no computador continua no canto superior direito.", "Quem estava com o canto superior direito passa para Automático; outro canto escolhido é mantido. Posições salvas no formato antigo voltam ao canto padrão."];
 const storageKey = 'bobbyeduc.reabertura.v2.history',
   prefsKey = 'bobbyeduc.reabertura.v2.prefs';
 function readStore(key, fallback) {
@@ -1815,8 +1818,9 @@ function fitViewport() {
     short = vh <= 480,
     gap = narrow || short ? 8 : 16,
     free = !!(suite.drag && !narrow),
+    dock = effectiveDock(narrow),
     // The 85 px top offset keeps the default top-right dock clear of the BobbyEduc header.
-    topGap = free || suite.dock[0] === 'b' || narrow || short || vh < 650 ? gap : 85,
+    topGap = free || dock[0] === 'b' || narrow || short || vh < 650 ? gap : 85,
     expanded = !$('panel').hidden;
   host.toggleAttribute('data-be-narrow', narrow);
   host.toggleAttribute('data-be-smallpanel', Math.min(narrow ? vw : suite.panelwidth, vw - 2 * gap) < 450);
@@ -1844,15 +1848,23 @@ function fitViewport() {
   host.style.width = 'var(--be-width)';
   host.style.maxWidth = 'none';
   const g = hostBounds(),
-    d = free ? suite.drag : null;
-  const x = d ? g.minX + d.x * (g.maxX - g.minX) : suite.dock[1] === 'l' ? g.minX : g.maxX;
-  const y = d
-    ? g.minY + d.y * (g.maxY - g.minY)
-    : suite.dock[0] === 'b'
-      ? g.maxY
-      : Math.min(g.minY + topGap - gap, g.maxY);
+    d = free ? suite.drag : null,
+    r = host.getBoundingClientRect(),
+    clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  // A free position keeps its distance to the chosen side and to the top, so opening or closing the panel
+  // (which changes its size) never moves it; it is only pulled back inside the screen when needed.
+  const x = d
+    ? clamp(d.side === 'r' ? left + vw - d.dx - r.width : left + d.dx, g.minX, g.maxX)
+    : dock[1] === 'l'
+      ? g.minX
+      : g.maxX;
+  const y = d ? clamp(top + d.dy, g.minY, g.maxY) : dock[0] === 'b' ? g.maxY : Math.min(g.minY + topGap - gap, g.maxY);
   host.style.left = x + 'px';
   host.style.top = y + 'px';
+}
+// "Automático": bottom-left on phones (clear of the system's menu button), top-right on computers.
+function effectiveDock(narrow) {
+  return suite.dock === 'auto' ? (narrow ? 'bl' : 'tr') : suite.dock;
 }
 // Area where the host fits inside the visual viewport, respecting the gap and the safe areas.
 function safeInsets() {
@@ -1887,11 +1899,13 @@ let dragging = null;
 panelHeader.addEventListener('pointerdown', e => {
   if (e.button !== 0 || e.target.closest('button') || host.hasAttribute('data-be-narrow')) return;
   const r = host.getBoundingClientRect();
-  dragging = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false };
+  dragging = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top, x0: e.clientX, y0: e.clientY, moved: false };
   panelHeader.setPointerCapture(e.pointerId);
 });
 panelHeader.addEventListener('pointermove', e => {
   if (!dragging || e.pointerId !== dragging.id) return;
+  // A click with a slight hand tremor is not a drag: only a real movement (5 px) moves the panel.
+  if (!dragging.moved && Math.hypot(e.clientX - dragging.x0, e.clientY - dragging.y0) < 5) return;
   const g = hostBounds();
   dragging.moved = true;
   host.style.left = Math.min(g.maxX, Math.max(g.minX, e.clientX - dragging.dx)) + 'px';
@@ -1902,10 +1916,17 @@ function endDrag(e) {
   const moved = dragging.moved;
   dragging = null;
   if (!moved) return;
-  const g = hostBounds(),
-    r = host.getBoundingClientRect(),
-    frac = (v, a, b) => (b > a ? Math.min(1, Math.max(0, (v - a) / (b - a))) : 0);
-  suite.drag = { x: frac(r.left, g.minX, g.maxX), y: frac(r.top, g.minY, g.maxY) };
+  const vv = window.visualViewport,
+    vw = vv?.width || document.documentElement.clientWidth || innerWidth,
+    left = vv?.offsetLeft || 0,
+    top = vv?.offsetTop || 0,
+    r = host.getBoundingClientRect();
+  const side = r.left + r.width / 2 > left + vw / 2 ? 'r' : 'l';
+  suite.drag = {
+    side,
+    dx: Math.max(0, Math.round(side === 'r' ? left + vw - r.right : r.left - left)),
+    dy: Math.max(0, Math.round(r.top - top)),
+  };
   saveSuite();
 }
 panelHeader.addEventListener('pointerup', endDrag);
@@ -3999,6 +4020,20 @@ document.addEventListener('keydown', e => {
 fillSettings();
 fitViewport();
 // "What's new" after an update (not on a fresh install). Notes come from CHANGELOG.md at build time.
+// Up to 3.8 the top-right corner was saved as an explicit choice for everyone; it becomes "Automático"
+// (bottom-left on phones). Any other corner the person picked is kept.
+const olderThan = (v, ref) => {
+  const a = String(v || '0.0.0').split('.').map(Number),
+    b = ref.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if ((a[i] || 0) !== b[i]) return (a[i] || 0) < b[i];
+  return false;
+};
+if (readStore(suiteKey, null) && olderThan(suite.seenversion, '3.9.0') && suite.dock === 'tr') {
+  suite.dock = 'auto';
+  saveSuite();
+  $('dock').value = 'auto';
+  fitViewport();
+}
 if (!readStore(suiteKey, null) && !readStore(prefsKey, null)) {
   suite.seenversion = VERSION;
   saveSuite();

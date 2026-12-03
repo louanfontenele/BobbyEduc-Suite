@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.9.0 — 2026-12-03
+
+- Correção: no computador, o botão BobbyEduc Suite às vezes ia parar lá embaixo depois de fechar o painel. Um clique com um leve tremor no cabeçalho era tratado como arrastar e a posição era guardada de um jeito que mudava com o tamanho do painel. Agora só conta como arrastar a partir de 5 px, e a posição livre fica fixa, sem pular ao abrir ou fechar.
+- Nova posição Automático (padrão): no celular o botão fica no canto inferior esquerdo, longe do menu do sistema; no computador continua no canto superior direito.
+- Quem estava com o canto superior direito passa para Automático; outro canto escolhido é mantido. Posições salvas no formato antigo voltam ao canto padrão.
+
 ## 3.8.0 — 2026-11-30
 
 - Correção grave: depois de um Salvar sem resposta, clicar em Carregar sem recarregar a página podia reabrir o mesmo diário duas vezes, porque a tabela na tela ainda era a antiga. Agora a conferência só usa a lista depois de recarregar a página (F5), e só depois de 1 minuto da tentativa.

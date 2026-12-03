@@ -121,10 +121,10 @@ test('validAutoInterval and durationText', () => {
 
 test('validSettings sanitizes everything', () => {
   const d = lib.validSettings(null);
-  assert.equal(d.dock, 'tr');
+  assert.equal(d.dock, 'auto');
   assert.equal(d.notify, true);
   const s = lib.validSettings({
-    panelwidth: 9999, defaultdays: 3, themechoice: 'neon', dock: 'bl', drag: { x: 0.5, y: 2 }, notify: false,
+    panelwidth: 9999, defaultdays: 3, themechoice: 'neon', dock: 'bl', drag: { side: 'x', dx: 5, dy: 5 }, notify: false,
     seenversion: '3.5.0', models: [{ name: 'a', text: 'b' }, { name: 1 }], extraformats: ['csv', 'exe', 'csv'],
   });
   assert.equal(s.panelwidth, 570);
@@ -136,7 +136,11 @@ test('validSettings sanitizes everything', () => {
   assert.equal(s.seenversion, '3.5.0');
   assert.equal(s.models.length, 1);
   assert.deepEqual(plain(s.extraformats), ['csv']);
-  assert.deepEqual(plain(lib.validSettings({ drag: { x: 0.2, y: 0.9 } }).drag), { x: 0.2, y: 0.9 });
+  assert.deepEqual(plain(lib.validSettings({ drag: { side: 'r', dx: 40, dy: 120 } }).drag), { side: 'r', dx: 40, dy: 120 });
+  // Old fraction-based positions are dropped (they moved the button when the panel opened or closed).
+  assert.equal(lib.validSettings({ drag: { x: 1, y: 1 } }).drag, null);
+  assert.equal(lib.validSettings({ drag: { side: 'l', dx: -1, dy: 0 } }).drag, null);
+  assert.equal(lib.validSettings({ dock: 'auto' }).dock, 'auto');
 });
 
 test('validateImport accepts only well-formed records', () => {
