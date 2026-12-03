@@ -17,6 +17,9 @@ def open_page(b, size, mobile=False, settings=None):
 def box(p): return p.evaluate("(()=>{const r=document.querySelector('#be-lote-host').getBoundingClientRect();return {x:Math.round(r.left),y:Math.round(r.top),r:Math.round(r.right),b:Math.round(r.bottom)}})()")
 def saved(p): return json.loads(p.evaluate(f"localStorage.getItem('{KEY}')") or '{}')
 def l(p, x): return p.locator('#be-lote-host').locator(x)
+def same_spot(a, b):
+    # Same anchored corner: left edge and top (the label length may change the width/height slightly).
+    return a['x'] == b['x'] and a['y'] == b['y']
 
 with sync_playwright() as pw:
     b = pw.chromium.launch(**({'executable_path': os.environ['CHROMIUM_PATH']} if os.environ.get('CHROMIUM_PATH') else {}), args=['--no-sandbox'])
@@ -43,7 +46,7 @@ with sync_playwright() as pw:
         p.mouse.move(hb['x'] + 80, hb['y'] + 20); p.mouse.down(); p.mouse.move(hb['x'] + 80 + dx, hb['y'] + 21); p.mouse.up()
     assert saved(p).get('drag') is None, saved(p)
     l(p, '#toggle').click(); p.wait_for_timeout(250)
-    assert box(p) == before, (box(p), before)
+    assert same_spot(box(p), before), (box(p), before)
 
     # 3. A real drag keeps its spot through open/close cycles and window resizes.
     l(p, '#launcher').click(); p.wait_for_timeout(250); hb = l(p, 'header').bounding_box()
@@ -54,18 +57,18 @@ with sync_playwright() as pw:
     assert closed['y'] == opened['y'], (closed, opened)  # same top: no jump when closing
     for _ in range(3):
         l(p, '#launcher').click(); p.wait_for_timeout(200); l(p, '#toggle').click(); p.wait_for_timeout(200)
-        assert box(p) == closed, (box(p), closed)
+        assert same_spot(box(p), closed), (box(p), closed)
     p.set_viewport_size({'width': 1100, 'height': 700}); p.wait_for_timeout(250); s = box(p)
     assert s['x'] >= 14 and s['r'] <= 1100 - 14 and s['b'] <= 700 - 14, s
-    p.set_viewport_size({'width': 1366, 'height': 860}); p.wait_for_timeout(250); assert box(p) == closed, (box(p), closed)
+    p.set_viewport_size({'width': 1366, 'height': 860}); p.wait_for_timeout(250); assert same_spot(box(p), closed), (box(p), closed)
     # On a phone-sized window the free position is not used (full width, automatic corner).
     p.set_viewport_size({'width': 390, 'height': 844}); p.wait_for_timeout(250); m = box(p)
     assert abs(m['x'] - 8) <= 2 and abs(m['b'] - (844 - 8)) <= 2, m
-    p.set_viewport_size({'width': 1366, 'height': 860}); p.wait_for_timeout(250); assert box(p) == closed
+    p.set_viewport_size({'width': 1366, 'height': 860}); p.wait_for_timeout(250); assert same_spot(box(p), closed)
     l(p, '#launcher').click(); p.wait_for_timeout(200)
     l(p, 'header strong').dblclick(); p.wait_for_timeout(200)
     assert saved(p)['drag'] is None
-    l(p, '#toggle').click(); p.wait_for_timeout(200); assert box(p) == before, (box(p), before)
+    l(p, '#toggle').click(); p.wait_for_timeout(200); assert same_spot(box(p), before), (box(p), before)
     p.close()
 
     # 4. Migration: top-right saved by 3.8 becomes "Automático"; the broken fraction drag is dropped.

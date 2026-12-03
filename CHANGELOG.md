@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.9.1 — 2026-12-03
+
+- O rótulo do botão flutuante não quebra mais em duas linhas (fica cortado com reticências se faltar espaço), para a altura e a posição serem sempre as mesmas em qualquer fonte.
+
 ## 3.9.0 — 2026-12-03
 
 - Correção: no computador, o botão BobbyEduc Suite às vezes ia parar lá embaixo depois de fechar o painel. Um clique com um leve tremor no cabeçalho era tratado como arrastar e a posição era guardada de um jeito que mudava com o tamanho do painel. Agora só conta como arrastar a partir de 5 px, e a posição livre fica fixa, sem pular ao abrir ou fechar.

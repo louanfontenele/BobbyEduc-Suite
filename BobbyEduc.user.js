@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         BobbyEduc - Reabertura de diarios em lote
 // @namespace    local.bobbyeduc.chapadinha
-// @version      3.9.0
+// @version      3.9.1
 // @author       Louan Fontenele
 // @copyright    Louan Fontenele
 // @license      BobbyEduc Suite License 1.0; https://github.com/louanfontenele/BobbyEduc-Suite/blob/main/LICENSE
@@ -678,7 +678,7 @@ shadow.innerHTML = `<style>
   .launcher{display:flex;align-items:center;gap:8px;width:100%;min-width:0;min-height:40px;padding:9px 12px;background:#1e2b52;color:#fff;border:1px solid #ffffff38;border-radius:12px;box-shadow:0 6px 18px #0f172a33;text-align:left;cursor:pointer;font:600 13px/1.35 inherit;transition:background .15s ease,transform .15s ease}
   /* Explicit :not(:disabled) so no generic button rule can win here (the launcher lives outside .panel tokens). */
   .launcher:hover,.launcher:hover:not(:disabled){background:#2c3d6f;border-color:#ffffff59}.launcher:active{transform:translateY(1px)}.launcher:focus-visible{outline:2px solid #93c5fd;outline-offset:2px}
-  .launcher .launch-title{flex:1;min-width:0;overflow-wrap:anywhere}.launcher .launch-icon{flex:none;width:18px;height:18px;flex-basis:18px;vertical-align:middle}.launcher .launch-plus{flex:none;display:inline-flex;opacity:.85}.launcher .launch-plus-icon{width:16px;height:16px}
+  .launcher .launch-title{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.launcher .launch-icon{flex:none;width:18px;height:18px;flex-basis:18px;vertical-align:middle}.launcher .launch-plus{flex:none;display:inline-flex;opacity:.85}.launcher .launch-plus-icon{width:16px;height:16px}
 
   /* Panel shell */
   .panel{display:flex;flex-direction:column;min-width:0;max-height:var(--be-available-height,calc(100vh - 32px));background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:var(--shadow)}
@@ -924,7 +924,7 @@ shadow.innerHTML = `<style>
 </style>
 <button class="launcher" id="launcher" type="button" aria-label="Abrir automação BobbyEduc" aria-controls="panel" aria-expanded="false"><span class="launch-icon"></span><span class="launch-title" id="launchTitle">BobbyEduc · Automação</span><span class="launch-plus" aria-hidden="true">+</span></button>
 <div class="panel" id="panel" hidden>
-<header><div><strong>BobbyEduc Suite</strong><small>Gestão de reaberturas · v3.9.0</small></div><button id="theme" aria-label="Alternar tema" title="Alternar tema">◐</button><button id="toggle" type="button" aria-label="Minimizar automação" title="Minimizar painel (Alt+Shift+B)" aria-keyshortcuts="Alt+Shift+B">−</button></header>
+<header><div><strong>BobbyEduc Suite</strong><small>Gestão de reaberturas · v3.9.1</small></div><button id="theme" aria-label="Alternar tema" title="Alternar tema">◐</button><button id="toggle" type="button" aria-label="Minimizar automação" title="Minimizar painel (Alt+Shift+B)" aria-keyshortcuts="Alt+Shift+B">−</button></header>
 <main id="main">
   
 <div id="whatsnew" class="whatsnew" role="region" aria-labelledby="whatsnewtitle" hidden><div class="whatsnew-head"><strong id="whatsnewtitle"></strong><button id="whatsnewok" type="button">Entendi</button></div><ul id="whatsnewlist"></ul></div>
@@ -984,7 +984,7 @@ shadow.innerHTML = `<style>
 <div id="ruleitems"></div><button id="rulesuggest">Consultar sugestões para seleção</button>
 <div id="ruleoutput" class="hint"></div></details>
   
-<details class="section"><summary>Configurações, diagnóstico e créditos</summary><div class="row"><button id="configexport">Exportar ajustes</button><button id="configimport">Importar ajustes</button></div><input id="configfile" type="file" accept=".json" hidden><div class="row"><button id="diagnose">Verificar página</button><button id="capture">Capturar estrutura (anonimizada)</button></div><div class="hint">A captura baixa um HTML só com a estrutura da página (tags, ids, classes e rótulos de botões). Nomes, turmas, motivos e valores digitados são trocados por caracteres genéricos. Capture com a lista aberta, com um formulário aberto e com o aviso de sucesso. Confira o arquivo antes de enviar.</div><pre id="diagout" class="log"></pre><div class="hint">BobbyEduc Suite 3.9.0 · Autor: Louan Fontenele · Licença de uso própria · Projeto independente.</div></details></div>
+<details class="section"><summary>Configurações, diagnóstico e créditos</summary><div class="row"><button id="configexport">Exportar ajustes</button><button id="configimport">Importar ajustes</button></div><input id="configfile" type="file" accept=".json" hidden><div class="row"><button id="diagnose">Verificar página</button><button id="capture">Capturar estrutura (anonimizada)</button></div><div class="hint">A captura baixa um HTML só com a estrutura da página (tags, ids, classes e rótulos de botões). Nomes, turmas, motivos e valores digitados são trocados por caracteres genéricos. Capture com a lista aberta, com um formulário aberto e com o aviso de sucesso. Confira o arquivo antes de enviar.</div><pre id="diagout" class="log"></pre><div class="hint">BobbyEduc Suite 3.9.1 · Autor: Louan Fontenele · Licença de uso própria · Projeto independente.</div></details></div>
   
 <div id="processcontrols" hidden><div class="bar" id="progressbar" role="progressbar" aria-label="Progresso do lote" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
 <div id="progress"></div></div><div class="row"><button id="pause" hidden disabled>Pausar</button><button id="stop" class="stop" hidden disabled>Parar após a atual</button></div></div>
@@ -1120,8 +1120,8 @@ for (const [id, label] of Object.entries({
 // Keep the quick action above optional filters; the deadline is repeated here for review.
 $('work').querySelector('.stats').after($('workactions'));
 // Estado, preferências, ajustes e armazenamento local.
-const VERSION = "3.9.0";
-const RELEASE_NOTES = ["Correção: no computador, o botão BobbyEduc Suite às vezes ia parar lá embaixo depois de fechar o painel. Um clique com um leve tremor no cabeçalho era tratado como arrastar e a posição era guardada de um jeito que mudava com o tamanho do painel. Agora só conta como arrastar a partir de 5 px, e a posição livre fica fixa, sem pular ao abrir ou fechar.", "Nova posição Automático (padrão): no celular o botão fica no canto inferior esquerdo, longe do menu do sistema; no computador continua no canto superior direito.", "Quem estava com o canto superior direito passa para Automático; outro canto escolhido é mantido. Posições salvas no formato antigo voltam ao canto padrão."];
+const VERSION = "3.9.1";
+const RELEASE_NOTES = ["O rótulo do botão flutuante não quebra mais em duas linhas (fica cortado com reticências se faltar espaço), para a altura e a posição serem sempre as mesmas em qualquer fonte."];
 const storageKey = 'bobbyeduc.reabertura.v2.history',
   prefsKey = 'bobbyeduc.reabertura.v2.prefs';
 function readStore(key, fallback) {
